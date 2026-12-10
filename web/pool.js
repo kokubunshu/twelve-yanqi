@@ -16,6 +16,8 @@
   const sidebar = document.querySelector(".app-sidebar");
   const mobile = window.matchMedia("(max-width: 860px)");
   const sourceNames = { bangumi: "Bangumi", vndb: "VNDB" };
+  const seenKeys = new Set();
+  let initialized = false;
   let timer = 0;
   let poolRequest;
 
@@ -25,8 +27,16 @@
     empty.hidden = pool.works.length > 0;
     const cards = [];
     for (const work of pool.works) {
+      const key = work.source + ":" + work.source_id;
+      const isNew = initialized && !seenKeys.has(key);
+      seenKeys.add(key);
+
       const item = document.createElement("li");
       item.className = "pool-card has-work-details";
+      if (isNew) {
+        item.classList.add("is-new");
+        item.addEventListener("animationend", () => item.classList.remove("is-new"), { once: true });
+      }
 
       const cover = document.createElement("div");
       cover.className = "pool-cover";
@@ -49,6 +59,7 @@
       list.append(item);
       cards.push(item);
     }
+    initialized = true;
     if (animate) {
       list.classList.add("is-stagger");
       cards.forEach((card, index) => {
@@ -94,6 +105,7 @@
   }
 
   let swapTimer = 0;
+  let subtabTransition;
 
   function applySubtab(name) {
     section.dataset.subtab = name;
@@ -103,13 +115,33 @@
     syncPolling();
   }
 
-  // 先让当前面板淡出，再切换并让新面板淡入。
+  // 优先使用 View Transitions API 做平滑切换，不支持时回退到先淡出再淡入。
   function setSubtab(name) {
     if (section.dataset.subtab === name) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced) {
       applySubtab(name);
       return;
+    }
+    if (typeof document.startViewTransition === "function") {
+      clearTimeout(swapTimer);
+      section.classList.remove("is-panel-out", "is-panel-in");
+      subtabTransition?.skipTransition?.();
+      section.classList.add("is-vt-subtab");
+      try {
+        const transition = document.startViewTransition(() => applySubtab(name));
+        subtabTransition = transition;
+        transition.finished.catch(() => {}).finally(() => {
+          if (subtabTransition === transition) {
+            section.classList.remove("is-vt-subtab");
+            subtabTransition = undefined;
+          }
+        });
+        return;
+      } catch {
+        section.classList.remove("is-vt-subtab");
+        subtabTransition = undefined;
+      }
     }
     clearTimeout(swapTimer);
     section.classList.add("is-panel-out");

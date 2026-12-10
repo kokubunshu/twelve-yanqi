@@ -1,50 +1,11 @@
-/* 动效层。依赖 styles.css 的令牌，页面需同时引入两者。
-   效果由 motion.js 按现有类名挂载，这里不改动任何现有规则。 */
+/* 动效层。依赖 styles.css 的令牌（--accent / --accent-surface / --line / --ease-out 等），
+   效果由 motion.js 按现有类名挂载，不改写主题配色与模板结构，随任何主题自动适配。 */
 
-/* 阶段卡片朝指针方向轻微倾斜。挂在 li 上，卡片自身的按压 transform 不受影响。 */
-.phase-grid > li {
-  transform: perspective(60rem) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transition: transform 260ms var(--ease-out);
+:root {
+  --fx-ease-spring: cubic-bezier(.34, 1.42, .64, 1);
 }
 
-/* 按钮表面的高光 */
-.button[data-specular] { position: relative; overflow: hidden; }
-.button[data-specular]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(7rem 7rem at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, .75), transparent 70%);
-  opacity: var(--spot, 0);
-  transition: opacity 220ms var(--ease-out);
-}
-
-/* 主按钮轻微吸附指针 */
-[data-magnet] {
-  translate: var(--mag-x, 0) var(--mag-y, 0);
-  transition: translate 260ms var(--ease-out);
-}
-
-/* 点击火花 */
-.fx-spark-layer { position: fixed; z-index: 20; width: 0; height: 0; pointer-events: none; }
-.fx-spark {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 2px;
-  height: .55rem;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: var(--accent);
-  transform: rotate(var(--angle)) translateY(-.35rem);
-  animation: fx-spark 520ms var(--ease-out) forwards;
-}
-@keyframes fx-spark {
-  from { opacity: 1; transform: rotate(var(--angle)) translateY(-.2rem) scaleY(.5); }
-  to { opacity: 0; transform: rotate(var(--angle)) translateY(-1.7rem) scaleY(1.15); }
-}
-
-/* 侧栏导航的滑动指示块（仅桌面竖排导航） */
+/* ---------- 侧栏导航滑动指示块（仅桌面竖排导航） ---------- */
 @media (min-width: 861px) {
   .site-nav { position: relative; }
   .site-nav a { z-index: 1; }
@@ -57,119 +18,341 @@
     border-radius: var(--radius-sm);
     background: var(--accent-surface);
     pointer-events: none;
-    transition: translate 340ms var(--ease-out), width 340ms var(--ease-out), height 340ms var(--ease-out);
+    transition: translate 320ms var(--ease-out), width 320ms var(--ease-out),
+      height 320ms var(--ease-out), opacity 180ms var(--ease-out);
   }
 }
 
-/* 滚动进入时由模糊变清晰 */
-[data-reveal] {
-  opacity: 0;
-  filter: blur(.6rem);
-  transform: translateY(.75rem);
-  transition: opacity 620ms var(--ease-out), filter 620ms var(--ease-out), transform 620ms var(--ease-out);
-}
-[data-reveal].is-revealed {
-  opacity: 1;
-  filter: blur(0);
-  transform: none;
-}
-
-/* 背景点阵：只有指针附近显形 */
-.fx-grid {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-image: radial-gradient(circle, var(--line-strong) 1px, transparent 1.5px);
-  background-size: 22px 22px;
-  -webkit-mask-image: radial-gradient(26rem 26rem at var(--mx, 50%) var(--my, 50%), #000, transparent 78%);
-  mask-image: radial-gradient(26rem 26rem at var(--mx, 50%) var(--my, 50%), #000, transparent 78%);
-  opacity: .5;
-}
-
-/* 搜索结果：弹簧入场 + 悬停时在卡片间滑动的选中底块 */
-.result-list { position: relative; }
-.fx-list-glider {
+/* ---------- Hero 柔焦光尘画布（严格裁切在 .event-hero 内，置于壁纸之上、文案之下） ---------- */
+.fx-hero-bokeh {
   position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 2;
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, .22);
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  opacity: 0;
-  transition: translate 300ms cubic-bezier(.34, 1.4, .64, 1), width 300ms cubic-bezier(.34, 1.4, .64, 1),
-    height 300ms cubic-bezier(.34, 1.4, .64, 1), opacity 220ms var(--ease-out);
 }
-@media (prefers-reduced-motion: no-preference) {
-  /* :nth-child(n) 只是为了压过 styles.css 里同样作用于前四张卡的入场规则 */
-  .result-list.fx-enter .work-card:nth-child(n) {
-    animation: fx-spring-in 520ms cubic-bezier(.34, 1.56, .64, 1) backwards;
-  }
+.event-hero .event-copy {
+  position: relative;
+  z-index: 1;
 }
-@keyframes fx-spring-in {
-  from { opacity: 0; transform: translateY(14px) scale(.96); }
-  to { opacity: 1; transform: none; }
+.event-hero .wallpaper-controls {
+  z-index: 2;
 }
 
-/* Hero 壁纸：缓慢推近，并随指针轻微位移。基础放大一点，位移时不会露边。 */
+/* ---------- 飞入提名名单的封面残影 ---------- */
+.fx-fly-cover {
+  position: fixed;
+  z-index: 30;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-line);
+  background: var(--raised);
+  box-shadow: 0 14px 28px -10px color-mix(in srgb, var(--text) 34%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--surface) 60%, transparent);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.fx-fly-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  /* ---------- Hero 壁纸呼吸推近 + 指针微视差（视差变量挂在 .event-art 上，换图不失效） ---------- */
   .event-art img {
     translate: var(--hero-x, 0) var(--hero-y, 0);
-    scale: 1.05;
-    animation: fx-kenburns 26s var(--ease-in-out) infinite alternate;
-    transition: translate 600ms var(--ease-out);
+    scale: 1.04;
+    animation: fx-kenburns 28s var(--ease-in-out) infinite alternate;
+    transition: translate 650ms var(--ease-out);
+  }
+  .event-art img.is-entering {
+    animation: none;
+  }
+
+  /* ---------- 首屏剧场编排入场 ---------- */
+  .event-hero.fx-entering .event-art {
+    animation: fx-hero-settle 720ms var(--ease-out) backwards;
+  }
+  .event-hero.fx-entering .event-copy > * {
+    animation: fx-copy-rise 520ms var(--ease-out) backwards;
+  }
+  .event-hero.fx-entering .event-copy > :nth-child(1) { animation-delay: 60ms; }
+  .event-hero.fx-entering .event-copy > :nth-child(2) { animation-delay: 130ms; }
+  .event-hero.fx-entering .event-copy > :nth-child(3) { animation-delay: 200ms; }
+  .event-hero.fx-entering .event-copy > :nth-child(4) { animation-delay: 270ms; }
+  .event-hero.fx-entering .event-copy > :nth-child(5) { animation-delay: 330ms; }
+
+  .phase-grid.fx-entering > li {
+    animation: fx-phase-arrive 520ms var(--ease-out) backwards;
+  }
+  .phase-grid.fx-entering > li:nth-child(1) { animation-delay: 180ms; }
+  .phase-grid.fx-entering > li:nth-child(2) { animation-delay: 250ms; }
+  .phase-grid.fx-entering > li:nth-child(3) { animation-delay: 320ms; }
+
+  /* ---------- Q 版立绘错峰微呼吸与悬停轻跃 ---------- */
+  .phase-grid > li:nth-child(1) .phase-chibi {
+    --chibi-float-dur: 4.4s;
+    --chibi-float-delay: 0s;
+    --chibi-pop-delay: 220ms;
+  }
+  .phase-grid > li:nth-child(2) .phase-chibi {
+    --chibi-float-dur: 4.9s;
+    --chibi-float-delay: -1.4s;
+    --chibi-pop-delay: 290ms;
+  }
+  .phase-grid > li:nth-child(3) .phase-chibi {
+    --chibi-float-dur: 5.4s;
+    --chibi-float-delay: -2.8s;
+    --chibi-pop-delay: 360ms;
+  }
+  .phase-chibi {
+    animation: fx-chibi-float var(--chibi-float-dur, 4.6s) var(--ease-in-out) var(--chibi-float-delay, 0s) infinite;
+    transition: transform 340ms var(--fx-ease-spring);
+  }
+  .phase-grid.fx-entering .phase-chibi {
+    animation:
+      fx-chibi-pop 540ms var(--fx-ease-spring) var(--chibi-pop-delay, 220ms) backwards,
+      fx-chibi-float var(--chibi-float-dur, 4.6s) var(--ease-in-out) var(--chibi-float-delay, 0s) infinite;
+  }
+  .phase-card:is(:hover, :focus-visible) .phase-chibi {
+    transform: translateY(-6px) scale(1.055) rotate(-2deg);
+  }
+
+  /* ---------- 提名名单接住回弹、里程碑流光与解锁呼吸环 ---------- */
+  .selected-panel.is-receiving {
+    animation: fx-tray-receive 650ms var(--ease-out);
+  }
+  #open-selection.is-receiving {
+    animation: fx-dock-receive 650ms var(--fx-ease-spring);
+  }
+
+  .selection-meter.is-celebrating .filled {
+    animation: fx-meter-wave 500ms var(--ease-out) both;
+  }
+  .selection-meter.is-celebrating span:nth-child(1) { animation-delay: 0ms; }
+  .selection-meter.is-celebrating span:nth-child(2) { animation-delay: 34ms; }
+  .selection-meter.is-celebrating span:nth-child(3) { animation-delay: 68ms; }
+  .selection-meter.is-celebrating span:nth-child(4) { animation-delay: 102ms; }
+  .selection-meter.is-celebrating span:nth-child(5) { animation-delay: 136ms; }
+  .selection-meter.is-celebrating span:nth-child(6) { animation-delay: 170ms; }
+  .selection-meter.is-celebrating span:nth-child(7) { animation-delay: 204ms; }
+  .selection-meter.is-celebrating span:nth-child(8) { animation-delay: 238ms; }
+  .selection-meter.is-celebrating span:nth-child(9) { animation-delay: 272ms; }
+  .selection-meter.is-celebrating span:nth-child(10) { animation-delay: 306ms; }
+  .selection-meter.is-celebrating span:nth-child(11) { animation-delay: 340ms; }
+  .selection-meter.is-celebrating span:nth-child(12) { animation-delay: 374ms; }
+
+  .nomination-export.is-unlocked {
+    animation: fx-export-unlock 900ms var(--ease-out);
+  }
+
+  /* ---------- 搜索结果卡片错峰弹入 ---------- */
+  /* :nth-child(n) 用于压过 styles.css 里仅作用于前四张卡的 180ms 微弱入场 */
+  .result-list.fx-results-enter .work-card:nth-child(n) {
+    animation: fx-result-arrive 420ms var(--fx-ease-spring) backwards;
+  }
+
+  /* ---------- 导出海报相纸显影入场 ---------- */
+  .poster-preview-image canvas {
+    animation: fx-poster-develop 460ms var(--ease-out);
+  }
+
+  /* ---------- 实时提名池新入池作品柔光提示 ---------- */
+  .pool-card.is-new {
+    animation: fx-pool-new 620ms var(--fx-ease-spring) backwards;
+  }
+
+  /* ---------- 视图与二级面板剧场切换（View Transitions API） ---------- */
+  html[data-nav-dir] .workspace {
+    view-transition-name: stage-view;
+  }
+  ::view-transition-group(stage-view) {
+    animation-duration: 280ms;
+    animation-timing-function: var(--ease-out);
+  }
+  ::view-transition-old(stage-view) {
+    animation: fx-stage-out-forward 200ms var(--ease-in) both;
+  }
+  ::view-transition-new(stage-view) {
+    animation: fx-stage-in-forward 280ms var(--ease-out) both;
+  }
+  :root[data-nav-dir="back"]::view-transition-old(stage-view) {
+    animation: fx-stage-out-back 200ms var(--ease-in) both;
+  }
+  :root[data-nav-dir="back"]::view-transition-new(stage-view) {
+    animation: fx-stage-in-back 280ms var(--ease-out) both;
+  }
+
+  .nomination.is-vt-subtab [data-motion-surface] {
+    view-transition-name: nomination-subtab;
+  }
+  ::view-transition-old(nomination-subtab) {
+    animation: fx-subtab-out 180ms var(--ease-in) both;
+  }
+  ::view-transition-new(nomination-subtab) {
+    animation: fx-subtab-in 260ms var(--ease-out) both;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 180ms;
   }
 }
+
+/* ---------- 极克制画册斜向微光扫掠（仅支持悬停的设备） ---------- */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .result-list .work-card:not(.skeleton-card),
+  .phase-card,
+  .pool-card {
+    position: relative;
+    overflow: hidden;
+  }
+  .result-list .work-card:not(.skeleton-card)::before,
+  .phase-card::before,
+  .pool-card::before,
+  .admin-poster::before {
+    content: "";
+    position: absolute;
+    inset: -18% -35%;
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateX(-130%);
+    background: linear-gradient(
+      112deg,
+      transparent 30%,
+      color-mix(in srgb, var(--accent) 40%, #fff) 46%,
+      rgba(255, 255, 255, .95) 51%,
+      color-mix(in srgb, var(--accent) 28%, #fff) 56%,
+      transparent 72%
+    );
+    --sheen-opacity: .08;
+  }
+  .admin-poster::before {
+    z-index: 1;
+    --sheen-opacity: .09;
+  }
+  .result-list .work-card:not(.skeleton-card):hover::before,
+  .phase-card:hover::before,
+  .pool-card:hover::before,
+  .admin-poster:hover::before {
+    animation: fx-paper-sheen 660ms var(--ease-out) forwards;
+  }
+}
+
 @keyframes fx-kenburns {
-  from { scale: 1.05; }
-  to { scale: 1.12; }
-}
-
-/* 登录 → 中控：登录弹窗撑满成整页（里面已经是中控），跳转后中控再播入场 */
-@media (prefers-reduced-motion: no-preference) {
-  .is-leaving .login-dialog {
-    width: 100vw;
-    max-width: none;
-    height: 100dvh;
-    max-height: none;
-    margin: 0;
-    padding: 0;
-    border-radius: 0;
-    transition: width 460ms var(--ease-out), height 460ms var(--ease-out),
-      border-radius 460ms var(--ease-out), padding 460ms var(--ease-out);
-  }
-  .is-leaving .login-dialog h2,
-  .is-leaving .login-dialog-close { opacity: 0; transition: opacity 200ms var(--ease-in); }
-  .is-leaving .login-frame { height: 100dvh; transition: height 460ms var(--ease-out); }
-
-  .is-arriving .dashboard-hero .event-art { animation: fx-hero-settle 1100ms var(--ease-out) both; }
-  .is-arriving .dashboard-hero .event-copy > * { animation: fx-rise 640ms var(--ease-out) backwards; }
-  .is-arriving .dashboard-hero .event-copy > *:nth-child(2) { animation-delay: 90ms; }
-  .is-arriving .dashboard-hero .event-copy > *:nth-child(3) { animation-delay: 160ms; }
-  .is-arriving .dashboard-hero .event-copy > *:nth-child(4) { animation-delay: 230ms; }
-  .is-arriving .phase-grid > li { animation: fx-rise 640ms var(--ease-out) backwards; }
-  .is-arriving .phase-grid > li:nth-child(2) { animation-delay: 220ms; }
-  .is-arriving .phase-grid > li:nth-child(3) { animation-delay: 320ms; }
-  .is-arriving .phase-grid > li .phase-chibi { animation: fx-chibi-pop 760ms cubic-bezier(.34, 1.56, .64, 1) backwards; }
-  .is-arriving .phase-grid > li:nth-child(2) .phase-chibi { animation-delay: 380ms; }
-  .is-arriving .phase-grid > li:nth-child(3) .phase-chibi { animation-delay: 480ms; }
+  from { scale: 1.04; }
+  to { scale: 1.09; }
 }
 @keyframes fx-hero-settle {
-  from { transform: scale(1.12); }
-  to { transform: none; }
+  from { opacity: .72; transform: scale(1.035); }
+  to { opacity: 1; transform: none; }
 }
-@keyframes fx-rise {
-  from { opacity: 0; transform: translateY(1rem); }
+@keyframes fx-copy-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fx-phase-arrive {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes fx-chibi-pop {
-  from { opacity: 0; transform: translateY(1.2rem) scale(.8); }
+  from { opacity: 0; scale: .78; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes fx-chibi-float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -2.5px; }
+}
+@keyframes fx-paper-sheen {
+  0% { transform: translateX(-130%); opacity: 0; }
+  25% { opacity: var(--sheen-opacity, .08); }
+  75% { opacity: var(--sheen-opacity, .08); }
+  100% { transform: translateX(130%); opacity: 0; }
+}
+@keyframes fx-tray-receive {
+  0% { border-color: var(--line); }
+  32% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+    transform: translateY(-2px);
+  }
+  100% { border-color: var(--line); transform: none; }
+}
+@keyframes fx-dock-receive {
+  0% { transform: scale(1); }
+  38% {
+    transform: scale(1.06);
+    border-color: var(--accent);
+    background: var(--accent-surface);
+    color: var(--accent);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes fx-meter-wave {
+  0% { transform: scaleY(1); filter: brightness(1); box-shadow: none; }
+  42% {
+    transform: scaleY(1.85);
+    filter: brightness(1.2);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  100% { transform: scaleY(1); filter: brightness(1); box-shadow: none; }
+}
+@keyframes fx-export-unlock {
+  0% { transform: scale(.97); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+  36% { transform: scale(1.02); box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 18%, transparent); }
+  100% { transform: scale(1); box-shadow: 0 0 0 14px transparent; }
+}
+@keyframes fx-result-arrive {
+  from { opacity: 0; transform: translateY(22px) scale(.94); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fx-poster-develop {
+  from { opacity: 0; filter: brightness(.86) blur(3px); transform: scale(.985); }
+  to { opacity: 1; filter: none; transform: none; }
+}
+@keyframes fx-pool-new {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(.97);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes fx-stage-out-forward {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(-14px); }
+}
+@keyframes fx-stage-in-forward {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes fx-stage-out-back {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(14px); }
+}
+@keyframes fx-stage-in-back {
+  from { opacity: 0; transform: translateX(-18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes fx-subtab-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-6px); }
+}
+@keyframes fx-subtab-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fx-spark-layer, .fx-grid, .fx-nav-pill, .fx-list-glider { display: none; }
-  .phase-grid > li { transform: none; }
-  [data-magnet] { translate: none; }
-  [data-reveal] { opacity: 1; filter: none; transform: none; }
-  .result-list.fx-enter .work-card { animation: none; }
+  .fx-nav-pill,
+  .fx-hero-bokeh,
+  .fx-fly-cover { display: none; }
+  .phase-card:is(:hover, :focus-visible) .phase-chibi { transform: none; }
 }

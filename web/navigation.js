@@ -9,12 +9,15 @@
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let activeView = views.get(location.pathname);
   let viewMotion;
-  reducedMotion.addEventListener("change", () => viewMotion?.cancel());
+  let activeTransition;
+  let transitionToken = 0;
 
-  function showView(view, resetScroll) {
-    if (view === activeView) return;
-    const direction = viewOrder.indexOf(view) < viewOrder.indexOf(activeView) ? -1 : 1;
+  reducedMotion.addEventListener("change", () => {
     viewMotion?.cancel();
+    activeTransition?.skipTransition?.();
+  });
+
+  function commitView(view, resetScroll) {
     for (const dialog of Array.from(activeView?.querySelectorAll("dialog:modal") || []).reverse()) {
       dialog.close();
     }
@@ -27,18 +30,52 @@
       else link.removeAttribute("aria-current");
     }
     if (resetScroll) window.scrollTo(0, 0);
-    view.querySelector("[data-view-title]").focus({ preventScroll: true });
-    if (!reducedMotion.matches) {
-      const surface = view.querySelector("[data-motion-surface]") || view;
-      viewMotion = surface.animate(
-        [
-          { opacity: .72, transform: `translate(${direction * 12}px, 3px)` },
-          { opacity: 1, transform: "none" },
-        ],
-        { duration: 220, easing: "cubic-bezier(.23, 1, .32, 1)" },
-      );
-    }
+    view.querySelector("[data-view-title]")?.focus({ preventScroll: true });
     document.dispatchEvent(new Event("yanqi:viewchange"));
+  }
+
+  function animateFallback(view, direction) {
+    const surface = view.querySelector("[data-motion-surface]") || view;
+    viewMotion = surface.animate(
+      [
+        { opacity: 0.72, transform: `translate(${direction * 14}px, 3px)` },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 240, easing: "cubic-bezier(.22, 1, .36, 1)" },
+    );
+  }
+
+  function showView(view, resetScroll) {
+    if (view === activeView) return;
+    const direction = viewOrder.indexOf(view) < viewOrder.indexOf(activeView) ? -1 : 1;
+    viewMotion?.cancel();
+
+    if (!reducedMotion.matches && typeof document.startViewTransition === "function") {
+      const token = ++transitionToken;
+      activeTransition?.skipTransition?.();
+      document.documentElement.dataset.navDir = direction > 0 ? "forward" : "back";
+      try {
+        const transition = document.startViewTransition(() => {
+          commitView(view, resetScroll);
+        });
+        activeTransition = transition;
+        transition.finished.catch(() => {}).finally(() => {
+          if (token === transitionToken) {
+            delete document.documentElement.dataset.navDir;
+            activeTransition = undefined;
+          }
+        });
+        return;
+      } catch {
+        delete document.documentElement.dataset.navDir;
+        activeTransition = undefined;
+      }
+    }
+
+    commitView(view, resetScroll);
+    if (!reducedMotion.matches) {
+      animateFallback(view, direction);
+    }
   }
 
   document.addEventListener("click", (event) => {

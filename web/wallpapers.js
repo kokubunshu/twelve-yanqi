@@ -41,14 +41,30 @@
     try {
       await image.decode();
       if (!canRotate()) return;
+      const previous = active;
+      image.classList.add("is-entering");
       art.append(image);
       if (!reducedMotion.matches) {
-        await image.animate([{ opacity: 0 }, { opacity: 1 }], {
-          duration: 820,
-          easing: "ease-in-out",
-        }).finished;
+        const dissolveEase = "cubic-bezier(.22, 1, .36, 1)";
+        const incoming = image.animate(
+          [
+            { opacity: 0, transform: "scale(1.048)" },
+            { opacity: 1, transform: "scale(1)" },
+          ],
+          { duration: 860, easing: dissolveEase },
+        );
+        const outgoing = previous?.animate(
+          [
+            { opacity: 1, transform: "scale(1)" },
+            { opacity: 0, transform: "scale(1.032)" },
+          ],
+          { duration: 860, easing: dissolveEase, fill: "forwards" },
+        );
+        await incoming.finished;
+        outgoing?.cancel();
       }
-      active.remove();
+      previous.remove();
+      image.classList.remove("is-entering");
       active = image;
       credit.textContent = `壁纸 · ${wallpaper.title}`;
     } catch {
