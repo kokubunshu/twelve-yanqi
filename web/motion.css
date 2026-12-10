@@ -255,6 +255,7 @@
     animation: fx-kenburns 26s var(--ease-in-out) infinite alternate;
     transition: translate 600ms var(--ease-out);
   }
+  .event-art img.is-dissolving { animation: none; }
 }
 @keyframes fx-kenburns {
   from { scale: 1.05; }

@@ -19,6 +19,7 @@
   let nextIndex = 1;
   let paused = reducedMotion.matches;
   let switching = false;
+  let dissolve;
   let timer;
 
   function canRotate() {
@@ -41,19 +42,24 @@
     try {
       await image.decode();
       if (!canRotate()) return;
+      image.classList.add("is-dissolving");
       art.append(image);
       if (!reducedMotion.matches) {
-        await image.animate([{ opacity: 0 }, { opacity: 1 }], {
-          duration: 820,
-          easing: "ease-in-out",
-        }).finished;
+        // Leave the previous image opaque so the hero background never flashes through.
+        dissolve = image.animate(
+          [{ opacity: 0, scale: "1.09" }, { opacity: 1, scale: "1.05" }],
+          { duration: 860, easing: "cubic-bezier(.22, 1, .36, 1)" },
+        );
+        await dissolve.finished;
       }
       active.remove();
+      image.classList.remove("is-dissolving");
       active = image;
       credit.textContent = `壁纸 · ${wallpaper.title}`;
     } catch {
       image.remove();
     } finally {
+      dissolve = undefined;
       switching = false;
       schedule();
     }
@@ -69,7 +75,10 @@
 
   toggle.hidden = false;
   toggle.addEventListener("click", () => setPaused(!paused));
-  reducedMotion.addEventListener("change", ({ matches }) => setPaused(matches));
+  reducedMotion.addEventListener("change", ({ matches }) => {
+    if (matches) dissolve?.finish();
+    setPaused(matches);
+  });
   document.addEventListener("visibilitychange", schedule);
   document.addEventListener("yanqi:viewchange", schedule);
   setPaused(paused);

@@ -117,7 +117,7 @@
 
   /* ---------- 指针统一更新：倾斜、壁纸视差与轻风场 ---------- */
   const tilts = [...document.querySelectorAll(".phase-grid > li")];
-  const heroes = [...document.querySelectorAll(".event-art img")];
+  const heroes = [...document.querySelectorAll(".event-art")];
   const pointer = { x: innerWidth / 2, y: innerHeight / 2, windX: 0, windY: 0, frame: 0 };
 
   function applyPointer() {
