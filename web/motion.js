@@ -62,21 +62,47 @@
       card.style.animationDelay = (Math.min(index, 9) * 45) + "ms";
     });
     setTimeout(() => list.classList.remove("fx-enter"), 1600);
+    let activeCard = null;
     const place = (card) => {
+      if (!card || !card.isConnected || !list.contains(card)) {
+        activeCard = null;
+        glider.style.opacity = "0";
+        return;
+      }
       const listRect = list.getBoundingClientRect();
       const rect = card.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        glider.style.opacity = "0";
+        return;
+      }
+      activeCard = card;
       glider.style.opacity = "1";
       glider.style.width = rect.width + "px";
       glider.style.height = rect.height + "px";
-      glider.style.translate = `${rect.left - listRect.left}px ${rect.top - listRect.top}px`;
+      glider.style.translate = `${rect.left - listRect.left - list.clientLeft}px ${rect.top - listRect.top - list.clientTop}px`;
+    };
+    let gliderFrame = 0;
+    const scheduleGlider = () => {
+      if (!activeCard || gliderFrame) return;
+      gliderFrame = requestAnimationFrame(() => {
+        gliderFrame = 0;
+        if (activeCard) place(activeCard);
+      });
     };
     list.addEventListener("pointermove", (event) => {
       const card = event.target.closest(".work-card");
       if (card) place(card);
     });
     list.addEventListener("pointerleave", () => {
+      activeCard = null;
       glider.style.opacity = "0";
     });
+    if ("ResizeObserver" in window) {
+      new ResizeObserver(scheduleGlider).observe(list);
+    }
+    addEventListener("resize", scheduleGlider);
+    document.addEventListener("yanqi:themechange", scheduleGlider);
+    document.fonts?.ready?.then(scheduleGlider);
   }
 
   decorateButtons(document);
@@ -130,16 +156,26 @@
 
   /* ---------- 点击火花 ---------- */
   document.addEventListener("click", (event) => {
-    if (!event.target.closest(".button, .phase-card, .site-nav a, .source-filter span")) return;
+    const trigger = event.target.closest(".button, .phase-card, .site-nav a, .site-subnav-item, .source-filter span");
+    if (!trigger) return;
     const layer = document.createElement("span");
     layer.className = "fx-spark-layer";
     layer.setAttribute("aria-hidden", "true");
-    layer.style.left = event.clientX + "px";
-    layer.style.top = event.clientY + "px";
+    let x = event.clientX;
+    let y = event.clientY;
+    if (x === 0 && y === 0) {
+      const rect = trigger.getBoundingClientRect();
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
+    layer.style.left = x + "px";
+    layer.style.top = y + "px";
+    const sparkColors = ["var(--accent)", "var(--sakura)", "var(--yuzu)", "var(--sky)"];
     for (let index = 0; index < 8; index++) {
       const spark = document.createElement("span");
       spark.className = "fx-spark";
       spark.style.setProperty("--angle", (index * 45 + Math.random() * 24).toFixed(1) + "deg");
+      spark.style.setProperty("--spark-color", sparkColors[index % sparkColors.length]);
       layer.append(spark);
     }
     document.body.append(layer);
@@ -148,12 +184,21 @@
 
   /* ---------- 侧栏导航的滑动指示块（仅桌面竖排导航） ---------- */
   const nav = document.querySelector(".site-nav");
-  if (nav && matchMedia("(min-width: 861px)").matches) {
+  if (nav) {
+    const desktopQuery = window.matchMedia("(min-width: 861px)");
     const pill = document.createElement("span");
     pill.className = "fx-nav-pill";
     pill.setAttribute("aria-hidden", "true");
-    nav.prepend(pill);
-    const place = () => {
+
+    const activeSubnavTransitions = new Map();
+    let navPlaceFrame = 0;
+    let transitionFrame = 0;
+    let transitionDeadline = 0;
+
+    const isDesktopPillEnabled = () => desktopQuery.matches && !reduce.matches;
+
+    const placeNavPill = () => {
+      if (!isDesktopPillEnabled() || pill.parentNode !== nav) return;
       const active = nav.querySelector("a[aria-current]");
       if (!active) {
         pill.style.opacity = "0";
@@ -161,14 +206,151 @@
       }
       const navRect = nav.getBoundingClientRect();
       const rect = active.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        pill.style.opacity = "0";
+        return;
+      }
       pill.style.opacity = "1";
       pill.style.width = rect.width + "px";
       pill.style.height = rect.height + "px";
-      pill.style.translate = `${rect.left - navRect.left}px ${rect.top - navRect.top}px`;
+      pill.style.translate = `${rect.left - navRect.left - nav.clientLeft}px ${rect.top - navRect.top - nav.clientTop}px`;
     };
-    place();
-    document.addEventListener("yanqi:viewchange", () => requestAnimationFrame(place));
-    addEventListener("resize", place);
+
+    const scheduleNavPlace = () => {
+      if (!isDesktopPillEnabled() || navPlaceFrame) return;
+      navPlaceFrame = requestAnimationFrame(() => {
+        navPlaceFrame = 0;
+        placeNavPill();
+      });
+    };
+
+    const hasActiveSubnavTransition = () => {
+      for (const props of activeSubnavTransitions.values()) {
+        if (props.size > 0) return true;
+      }
+      return false;
+    };
+
+    const stopTransitionLoop = () => {
+      if (transitionFrame) {
+        cancelAnimationFrame(transitionFrame);
+        transitionFrame = 0;
+      }
+      activeSubnavTransitions.clear();
+    };
+
+    const tickTransitionLoop = () => {
+      transitionFrame = 0;
+      if (!isDesktopPillEnabled() || pill.parentNode !== nav) {
+        stopTransitionLoop();
+        return;
+      }
+      placeNavPill();
+      if (hasActiveSubnavTransition() && performance.now() < transitionDeadline) {
+        transitionFrame = requestAnimationFrame(tickTransitionLoop);
+      } else {
+        activeSubnavTransitions.clear();
+      }
+    };
+
+    const ensureTransitionLoop = () => {
+      if (!isDesktopPillEnabled()) return;
+      transitionDeadline = performance.now() + 650;
+      if (!transitionFrame) {
+        transitionFrame = requestAnimationFrame(tickTransitionLoop);
+      }
+    };
+
+    const syncNavMode = () => {
+      if (isDesktopPillEnabled()) {
+        const justMounted = pill.parentNode !== nav;
+        if (justMounted) {
+          nav.prepend(pill);
+          nav.classList.add("has-nav-pill");
+          pill.style.transition = "none";
+          placeNavPill();
+          void pill.offsetHeight;
+          pill.style.transition = "";
+        } else {
+          nav.classList.add("has-nav-pill");
+          placeNavPill();
+        }
+      } else {
+        stopTransitionLoop();
+        if (navPlaceFrame) {
+          cancelAnimationFrame(navPlaceFrame);
+          navPlaceFrame = 0;
+        }
+        nav.classList.remove("has-nav-pill");
+        if (pill.parentNode === nav) pill.remove();
+      }
+    };
+
+    const onTransitionBegin = (event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target === pill) return;
+      if (!target.classList.contains("site-subnav")) return;
+      let props = activeSubnavTransitions.get(target);
+      if (!props) {
+        props = new Set();
+        activeSubnavTransitions.set(target, props);
+      }
+      props.add(event.propertyName);
+      ensureTransitionLoop();
+    };
+
+    const onTransitionFinish = (event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target === pill) return;
+      if (!target.classList.contains("site-subnav")) return;
+      const props = activeSubnavTransitions.get(target);
+      if (props) {
+        props.delete(event.propertyName);
+        if (props.size === 0) activeSubnavTransitions.delete(target);
+      }
+      placeNavPill();
+      scheduleNavPlace();
+    };
+
+    nav.addEventListener("transitionrun", onTransitionBegin);
+    nav.addEventListener("transitionstart", onTransitionBegin);
+    nav.addEventListener("transitionend", onTransitionFinish);
+    nav.addEventListener("transitioncancel", onTransitionFinish);
+
+    if ("ResizeObserver" in window) {
+      const navResizeObserver = new ResizeObserver(() => {
+        scheduleNavPlace();
+      });
+      navResizeObserver.observe(nav);
+      for (const item of nav.querySelectorAll("a, .site-subnav")) {
+        navResizeObserver.observe(item);
+      }
+    }
+
+    new MutationObserver(() => {
+      scheduleNavPlace();
+    }).observe(nav, { attributes: true, attributeFilter: ["aria-current"], subtree: true });
+
+    syncNavMode();
+    document.addEventListener("yanqi:viewchange", () => {
+      syncNavMode();
+      scheduleNavPlace();
+    });
+    addEventListener("resize", () => {
+      syncNavMode();
+      scheduleNavPlace();
+    });
+    desktopQuery.addEventListener("change", () => {
+      syncNavMode();
+      scheduleNavPlace();
+    });
+    reduce.addEventListener("change", () => {
+      syncNavMode();
+      scheduleNavPlace();
+    });
+    document.addEventListener("yanqi:themechange", scheduleNavPlace);
+    addEventListener("yanqi:themechange", scheduleNavPlace);
+    document.fonts?.ready?.then(scheduleNavPlace);
   }
 
   /* ---------- 滚动进入时由模糊变清晰 ---------- */

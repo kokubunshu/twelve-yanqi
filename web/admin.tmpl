@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f6f6">
+  <meta name="theme-color" content="#f7f9f4">
   <title>管理后台 · 十二盐器</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/motion.css">
   <link rel="stylesheet" href="/admin.css">
+  <script src="/theme.js"></script>
   <script src="/motion.js" defer></script>
 </head>
 <body>
@@ -16,11 +17,20 @@
       <img src="/club-logo.png" alt="" width="46" height="46">
       <span class="brand-text"><strong>十二盐器</strong><small>盐城工学院视觉小说同好会</small></span>
     </a>
-    <div class="account">
-      {{if .Name}}<span class="account-name">{{.Name}}</span>{{end}}
-      <form action="/auth/logout" method="post">
-        <button type="submit" class="button outline compact">退出登录</button>
-      </form>
+    <div class="header-actions">
+      <div class="theme-switcher" role="group" aria-label="配色主题">
+        <button type="button" class="theme-chip" data-theme-value="wakaba" aria-pressed="true" title="青叶日和"><span class="theme-swatch" aria-hidden="true"></span><span>青叶</span></button>
+        <button type="button" class="theme-chip" data-theme-value="sakura" aria-pressed="false" title="樱吹雪"><span class="theme-swatch" aria-hidden="true"></span><span>樱雪</span></button>
+        <button type="button" class="theme-chip" data-theme-value="sora" aria-pressed="false" title="海风夏空"><span class="theme-swatch" aria-hidden="true"></span><span>夏空</span></button>
+        <button type="button" class="theme-chip" data-theme-value="yuki" aria-pressed="false" title="白雪冬夜"><span class="theme-swatch" aria-hidden="true"></span><span>初雪</span></button>
+        <button type="button" class="theme-chip" data-theme-value="hoshizora" aria-pressed="false" title="星夜剧场（暗色）"><span class="theme-swatch" aria-hidden="true"></span><span>星夜</span></button>
+      </div>
+      <div class="account">
+        {{if .Name}}<span class="account-name">{{.Name}}</span>{{end}}
+        <form action="/auth/logout" method="post">
+          <button type="submit" class="button outline compact">退出登录</button>
+        </form>
+      </div>
     </div>
   </header>
 
