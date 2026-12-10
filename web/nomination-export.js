@@ -18,8 +18,6 @@ const POSTER_THEMES = {
     triBar: ["#2d6a4f", "#d8a33e", "#d96b78"],
     accentSurface: "#e6f2ea",
     accentLine: "#9bc5a8",
-    chibiBg: "#fdf6e4",
-    chibiBorder: "#e6ecd8",
     cardBase: "#15252b",
     cardEndBangumi: "#4f7261",
     cardEndVndb: "#3e647d",
@@ -53,8 +51,6 @@ const POSTER_THEMES = {
     triBar: ["#b94b63", "#d49b4b", "#e3869b"],
     accentSurface: "#fcebf0",
     accentLine: "#e4b2bf",
-    chibiBg: "#fdf1f4",
-    chibiBorder: "#efd5dd",
     cardBase: "#261620",
     cardEndBangumi: "#753c4d",
     cardEndVndb: "#50466b",
@@ -88,8 +84,6 @@ const POSTER_THEMES = {
     triBar: ["#1f6b94", "#dfaa4b", "#56a8cf"],
     accentSurface: "#e5f3fa",
     accentLine: "#9ecae0",
-    chibiBg: "#eef7fc",
-    chibiBorder: "#cfe3ee",
     cardBase: "#122330",
     cardEndBangumi: "#4e627a",
     cardEndVndb: "#2a5d80",
@@ -123,8 +117,6 @@ const POSTER_THEMES = {
     triBar: ["#3b5375", "#a63d50", "#8da4c4"],
     accentSurface: "#e9eff7",
     accentLine: "#b3c3d8",
-    chibiBg: "#edf2f8",
-    chibiBorder: "#cfd9e6",
     cardBase: "#18202d",
     cardEndBangumi: "#5c4558",
     cardEndVndb: "#3c5878",
@@ -158,8 +150,6 @@ const POSTER_THEMES = {
     triBar: ["#6bc4b5", "#e8c373", "#e88b9c"],
     accentSurface: "rgba(107, 196, 181, .14)",
     accentLine: "rgba(107, 196, 181, .42)",
-    chibiBg: "#222d44",
-    chibiBorder: "#3a4c6e",
     cardBase: "#0c1220",
     cardEndBangumi: "#3c293e",
     cardEndVndb: "#1d3852",
@@ -381,18 +371,7 @@ async function renderNominationPoster(works, accountName, signal) {
     }
   }
 
-  if (chibi) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(928, 129, 66, 0, Math.PI * 2);
-    ctx.fillStyle = theme.chibiBg;
-    ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = theme.chibiBorder;
-    ctx.stroke();
-    ctx.restore();
-    ctx.drawImage(chibi, 860, 59, 136, 136);
-  }
+  if (chibi) ctx.drawImage(chibi, 860, 59, 136, 136);
 
   // Section header & count pill.
   text("提名作品", 52, 254, 26, 700, theme.ink, displayFontFamily);

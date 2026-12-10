@@ -685,7 +685,7 @@
     }
 
     function pushTrail(x, y) {
-      if (!fine || !enabled || document.hidden) return;
+      if (!fine || !atmosphereActive() || document.hidden) return;
       const dx = x - lastTrailX;
       const dy = y - lastTrailY;
       if (dx * dx + dy * dy < 484) return;
@@ -707,7 +707,7 @@
 
     function tick(now) {
       rafId = 0;
-      if (!enabled || document.hidden) return;
+      if (!atmosphereActive() || document.hidden) return;
       const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.05) : 0.016;
       lastTime = now;
       const elapsed = now / 1000;
@@ -879,7 +879,7 @@
       document.body.append(halo, arrow);
 
       const NATIVE_CURSOR_SELECTOR =
-        'input:not([type="radio"]):not([type="checkbox"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"], iframe';
+        'input:not([type="radio"]):not([type="checkbox"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"], iframe, dialog:modal';
       const HOVER_TARGET_SELECTOR =
         'a, button, label, summary, [role="button"], .phase-card, .work-card, .pool-card, .theme-chip';
 
@@ -960,17 +960,22 @@
       addEventListener("blur", hideCursor);
     }
 
+    function atmosphereActive() {
+      return enabled && !reduce.matches;
+    }
+
     function syncAtmosphereUI() {
-      toggle.setAttribute("aria-pressed", enabled ? "true" : "false");
+      const active = atmosphereActive();
+      toggle.setAttribute("aria-pressed", active ? "true" : "false");
       const label = enabled ? "关闭氛围特效与可爱指针" : "开启氛围特效与可爱指针";
       toggle.setAttribute("aria-label", label);
       toggle.setAttribute("title", label);
-      canvas.classList.toggle("is-off", !enabled);
-      setCursorEnabled(enabled);
+      canvas.classList.toggle("is-off", !active);
+      setCursorEnabled(active);
     }
 
     function startLoop() {
-      if (!enabled || document.hidden || rafId) return;
+      if (!atmosphereActive() || document.hidden || rafId) return;
       lastTime = 0;
       rafId = requestAnimationFrame(tick);
     }
@@ -980,7 +985,7 @@
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      if (!enabled) {
+      if (!atmosphereActive()) {
         trails = [];
         ctx.clearRect(0, 0, width, height);
       }
@@ -1012,6 +1017,11 @@
       } else {
         startLoop();
       }
+    });
+    reduce.addEventListener("change", () => {
+      syncAtmosphereUI();
+      if (atmosphereActive()) startLoop();
+      else stopLoop();
     });
     document.addEventListener("yanqi:themechange", (event) => {
       const next = (event.detail && event.detail.theme) || document.documentElement.dataset.theme || "wakaba";

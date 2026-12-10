@@ -25,10 +25,14 @@
 }
 
 /* 可爱 Galgame 主题指针（仅桌面精细指针设备启用，输入框与 iframe 自动恢复系统光标） */
-@media (hover: hover) and (pointer: fine) {
-  html.has-gal-cursor,
-  html.has-gal-cursor * {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html.has-gal-cursor:where(:not(:has(dialog:modal))),
+  html.has-gal-cursor:where(:not(:has(dialog:modal))) * {
     cursor: none !important;
+  }
+  /* The custom cursor is in the document, below the browser's modal top layer. */
+  html:has(dialog:modal) :is(.fx-cursor-arrow, .fx-cursor-halo) {
+    visibility: hidden;
   }
   html.has-gal-cursor :where(input:not([type="radio"]):not([type="checkbox"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"], iframe) {
     cursor: auto !important;
