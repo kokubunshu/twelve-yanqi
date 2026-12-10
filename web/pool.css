@@ -49,29 +49,6 @@
 .nomination[data-subtab="pool"] #selection-status { display: none; }
 .nomination[data-subtab="form"] .pool { display: none; }
 
-/* 面板切换过渡：先淡出当前面板，再淡入新面板 */
-.nomination-layout,
-.pool,
-#selection-dock,
-#selection-status {
-  transition: opacity 200ms var(--ease-in), transform 200ms var(--ease-in);
-}
-.is-panel-out .nomination-layout,
-.is-panel-out .pool,
-.is-panel-out #selection-dock,
-.is-panel-out #selection-status {
-  opacity: 0;
-  transform: translateY(-.5rem);
-}
-.is-panel-in .nomination-layout,
-.is-panel-in .pool,
-.is-panel-in #selection-dock,
-.is-panel-in #selection-status {
-  animation: fx-panel-in 380ms var(--ease-out) both;
-}
-@keyframes fx-panel-in {
-  from { opacity: 0; transform: translateY(.75rem); }
-}
 /* 提名池首次进入时卡片依次弹入，轮询刷新时不重播 */
 #pool-list.is-stagger .pool-card {
   animation: fx-pool-card 460ms cubic-bezier(.34, 1.4, .64, 1) backwards;
@@ -238,13 +215,5 @@
   .subtab-popover { transition: none; }
   .pool-card:hover { transform: none; }
   .pool-card:hover .pool-cover img { transform: none; }
-  .nomination-layout,
-  .pool,
-  #selection-dock,
-  #selection-status { transition: none; }
-  .is-panel-in .nomination-layout,
-  .is-panel-in .pool,
-  .is-panel-in #selection-dock,
-  .is-panel-in #selection-status,
   #pool-list.is-stagger .pool-card { animation: none; }
 }

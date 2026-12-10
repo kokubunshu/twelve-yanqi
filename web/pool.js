@@ -5,6 +5,7 @@
 (() => {
   const section = document.querySelector(".nomination");
   if (!section) return;
+  const view = section.closest("[data-view]");
 
   const buttons = [...document.querySelectorAll("[data-subtab]")];
   const list = section.querySelector("#pool-list");
@@ -120,7 +121,6 @@
   }
 
   function syncPolling() {
-    const view = section.closest("[data-view]");
     if (view.hidden || section.dataset.subtab !== "pool" || document.hidden) {
       stopPolling();
     } else if (!timer) {
@@ -129,7 +129,7 @@
     }
   }
 
-  let swapTimer = 0;
+  let popoverFrame = 0;
 
   function applySubtab(name) {
     section.dataset.subtab = name;
@@ -139,26 +139,22 @@
     syncPolling();
   }
 
-  // 先让当前面板淡出，再切换并让新面板淡入。
   function setSubtab(name) {
-    if (section.dataset.subtab === name) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      applySubtab(name);
+    if (section.dataset.subtab === name) {
+      yanqiViewTransition.cancel();
       return;
     }
-    clearTimeout(swapTimer);
-    section.classList.add("is-panel-out");
-    swapTimer = setTimeout(() => {
-      section.classList.remove("is-panel-out");
-      section.classList.add("is-panel-in");
+    yanqiViewTransition.run("subtab", () => {
+      if (view.hidden) return;
       applySubtab(name);
-      setTimeout(() => section.classList.remove("is-panel-in"), 700);
-    }, 200);
+      return section.querySelector(name === "pool" ? "#nomination-pool" : ".nomination-layout");
+    }, [{ opacity: .72, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }]);
   }
 
   function closePopover() {
-    if (popover) popover.classList.remove("is-open");
+    cancelAnimationFrame(popoverFrame);
+    popoverFrame = 0;
+    popover?.classList.remove("is-open");
   }
 
   function openPopover() {
@@ -168,16 +164,23 @@
     popover.style.left = Math.max(0, rect.left - hostRect.left) + "px";
     popover.style.top = (rect.bottom - hostRect.top + 6) + "px";
     popover.style.setProperty("--origin-x", (rect.width / 2) + "px");
-    requestAnimationFrame(() => popover.classList.add("is-open"));
+    cancelAnimationFrame(popoverFrame);
+    popoverFrame = requestAnimationFrame(() => {
+      popoverFrame = 0;
+      popover.classList.add("is-open");
+    });
   }
 
   for (const button of buttons) {
     button.addEventListener("click", () => {
-      // 侧栏二级项挂在阶段链接下面：不在该阶段时先切过去，再切二级视图。
-      const group = button.closest(".site-subnav");
-      const parentLink = group ? group.previousElementSibling : null;
-      if (parentLink && parentLink.pathname !== location.pathname) parentLink.click();
-      setSubtab(button.dataset.subtab);
+      const name = button.dataset.subtab;
+      if (view.hidden && navLink) {
+        // Prepare the destination before it becomes visible. Only the route owns this transition.
+        applySubtab(name);
+        navLink.click();
+      } else {
+        setSubtab(name);
+      }
       closePopover();
     });
   }
@@ -195,8 +198,7 @@
     });
   }
   document.addEventListener("yanqi:viewchange", () => {
-    const view = section.closest("[data-view]");
-    if (!view || view.hidden) closePopover();
+    if (view.hidden) closePopover();
     syncPolling();
   });
   document.addEventListener("visibilitychange", syncPolling);

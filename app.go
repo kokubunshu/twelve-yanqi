@@ -43,6 +43,9 @@ var workDetailsJS string
 //go:embed web/nomination-export.js
 var nominationExportJS string
 
+//go:embed web/view-transition.js
+var viewTransitionJS string
+
 //go:embed web/navigation.js
 var navigationJS string
 
@@ -151,6 +154,10 @@ func newApp(cfg config, db *sql.DB) *app {
 	a.mux.HandleFunc("GET /nomination-export.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = io.WriteString(w, nominationExportJS)
+	})
+	a.mux.HandleFunc("GET /view-transition.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = io.WriteString(w, viewTransitionJS)
 	})
 	a.mux.HandleFunc("GET /navigation.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")

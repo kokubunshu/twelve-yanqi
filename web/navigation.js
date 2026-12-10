@@ -6,15 +6,10 @@
   );
   const navLinks = document.querySelectorAll(".site-nav a");
   const viewOrder = Array.from(views.values());
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let activeView = views.get(location.pathname);
-  let viewMotion;
-  reducedMotion.addEventListener("change", () => viewMotion?.cancel());
 
   function showView(view, resetScroll) {
     if (view === activeView) return;
-    const direction = viewOrder.indexOf(view) < viewOrder.indexOf(activeView) ? -1 : 1;
-    viewMotion?.cancel();
     for (const dialog of Array.from(activeView?.querySelectorAll("dialog:modal") || []).reverse()) {
       dialog.close();
     }
@@ -27,18 +22,20 @@
       else link.removeAttribute("aria-current");
     }
     if (resetScroll) window.scrollTo(0, 0);
-    view.querySelector("[data-view-title]").focus({ preventScroll: true });
-    if (!reducedMotion.matches) {
-      const surface = view.querySelector("[data-motion-surface]") || view;
-      viewMotion = surface.animate(
-        [
-          { opacity: .72, transform: `translate(${direction * 12}px, 3px)` },
-          { opacity: 1, transform: "none" },
-        ],
-        { duration: 220, easing: "cubic-bezier(.23, 1, .32, 1)" },
-      );
-    }
+    view.querySelector("[data-view-title]")?.focus({ preventScroll: true });
     document.dispatchEvent(new Event("yanqi:viewchange"));
+    return view.querySelector("[data-motion-surface]") || view;
+  }
+
+  function directionTo(view) {
+    return viewOrder.indexOf(view) < viewOrder.indexOf(activeView) ? -1 : 1;
+  }
+
+  function entryFrames(direction) {
+    return [
+      { opacity: .72, transform: "translate(" + (direction * 12) + "px, 3px)" },
+      { opacity: 1, transform: "none" },
+    ];
   }
 
   document.addEventListener("click", (event) => {
@@ -50,12 +47,29 @@
     const view = views.get(link.pathname);
     if (!view) return;
     event.preventDefault();
-    if (link.href !== location.href) history.pushState(null, "", link.href);
-    showView(view, true);
+    const href = link.href;
+    const from = location.href;
+    if (href === from && view === activeView) {
+      yanqiViewTransition.cancel();
+      return;
+    }
+
+    const direction = directionTo(view);
+    yanqiViewTransition.run(direction > 0 ? "stage-forward" : "stage-back", () => {
+      // Commit the address and visible view together, never before the snapshot callback.
+      if (location.href !== from) return;
+      if (href !== from) history.pushState(null, "", href);
+      return showView(view, true);
+    }, entryFrames(direction));
   });
 
   window.addEventListener("popstate", () => {
     const view = views.get(location.pathname);
-    if (view) showView(view, false);
+    if (!view) {
+      yanqiViewTransition.cancel();
+      return;
+    }
+    // The browser has already moved the address bar. Update the page immediately.
+    yanqiViewTransition.run(null, () => showView(view, false), entryFrames(directionTo(view)));
   });
 })();

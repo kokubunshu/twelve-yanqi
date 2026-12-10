@@ -9,6 +9,33 @@
 ::view-transition-old(root) { z-index: 1; }
 ::view-transition-new(root) { z-index: 9999; }
 
+/* Named snapshots leave the header and sidebar in place during navigation. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-yanqi-transition^="stage-"] .workspace { view-transition-name: stage-view; }
+  :root[data-yanqi-transition="subtab"] .nomination [data-motion-surface] { view-transition-name: nomination-subtab; }
+  :root[data-yanqi-transition]::view-transition-new(root) { z-index: 1; }
+
+  ::view-transition-old(stage-view) { animation: fx-stage-out 190ms var(--ease-in) both; }
+  ::view-transition-new(stage-view) { animation: fx-stage-in 280ms var(--ease-out) both; }
+  :root[data-yanqi-transition="stage-back"]::view-transition-old(stage-view),
+  :root[data-yanqi-transition="stage-back"]::view-transition-new(stage-view) { --stage-direction: -1; }
+  ::view-transition-old(nomination-subtab) { animation: fx-subtab-out 160ms var(--ease-in) both; }
+  ::view-transition-new(nomination-subtab) { animation: fx-subtab-in 240ms var(--ease-out) both; }
+}
+
+@keyframes fx-stage-out {
+  to { opacity: 0; transform: translateX(calc(-12px * var(--stage-direction, 1))); }
+}
+@keyframes fx-stage-in {
+  from { opacity: 0; transform: translateX(calc(16px * var(--stage-direction, 1))); }
+}
+@keyframes fx-subtab-out {
+  to { opacity: 0; transform: translateY(-4px); }
+}
+@keyframes fx-subtab-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
 /* 四季物候氛围层：仅前台挂载，z-index 处于卡片之上但中央阅读区会自动淡化。 */
 .fx-atmosphere {
   position: fixed;
