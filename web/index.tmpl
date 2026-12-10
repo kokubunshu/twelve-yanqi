@@ -34,6 +34,12 @@
         <button type="button" class="theme-chip" data-theme-value="yuki" aria-pressed="false" title="白雪冬夜"><span class="theme-swatch" aria-hidden="true"></span><span>初雪</span></button>
         <button type="button" class="theme-chip" data-theme-value="hoshizora" aria-pressed="false" title="星夜剧场（暗色）"><span class="theme-swatch" aria-hidden="true"></span><span>星夜</span></button>
       </div>
+      <button type="button" class="fx-atmosphere-toggle" id="atmosphere-toggle" aria-pressed="true" aria-label="关闭氛围特效与可爱指针" title="关闭氛围特效与可爱指针">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M12 2.5L14.2 9.2L21 11.5L14.2 13.8L12 20.5L9.8 13.8L3 11.5L9.8 9.2Z"/>
+          <line class="fx-toggle-slash" x1="4" y1="20" x2="20" y2="4"/>
+        </svg>
+      </button>
       {{if .SignedIn}}
       <div class="account">
         {{if .Name}}<span class="account-name">{{.Name}}</span>{{end}}
@@ -114,6 +120,10 @@
             <span class="stage-state active">{{.State}}</span>
           </div>
           <p>选择 3–12 部视觉小说，整理你的提名名单。</p>
+          <div class="mobile-subtabs" role="tablist" aria-label="提名视图">
+            <button type="button" class="mobile-subtab" data-subtab="form" aria-current="true">提名表</button>
+            <button type="button" class="mobile-subtab" data-subtab="pool" aria-current="false">实时提名池</button>
+          </div>
         </header>
         <div class="nomination-layout">
           <div class="nomination-discovery">
@@ -235,9 +245,17 @@
         <p>{{.Description}}</p>
       </section>
       <section class="closed-panel" aria-labelledby="closed-title-{{$index}}">
-        <h2 id="closed-title-{{$index}}">当前可参与提名</h2>
-        <p>你可以在提名页搜索作品并整理名单。</p>
-        <a href="/nomination" class="button">进入提名 <span aria-hidden="true">↗</span></a>
+        <div class="closed-panel-copy">
+          <p class="closed-panel-kicker" aria-hidden="true">INTERLUDE · {{.Name}}</p>
+          <h2 id="closed-title-{{$index}}">当前可参与提名</h2>
+          <p>你可以在提名页搜索作品并整理名单。<span class="vn-caret" aria-hidden="true">▼</span></p>
+          <a href="/nomination" class="button">进入提名 <span aria-hidden="true">↗</span></a>
+        </div>
+        {{if .Chibi}}
+        <div class="closed-panel-art" aria-hidden="true">
+          <img class="closed-chibi" src="/chibi/{{.Chibi}}" alt="" width="256" height="256" loading="lazy" decoding="async">
+        </div>
+        {{end}}
       </section>
       {{end}}
       </div>

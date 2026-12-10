@@ -1,6 +1,121 @@
 /* 动效层。依赖 styles.css 的令牌，页面需同时引入两者。
    效果由 motion.js 按现有类名挂载，这里不改动任何现有规则。 */
 
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 9999; }
+
+/* 四季物候氛围层：仅前台挂载，z-index 处于卡片之上但中央阅读区会自动淡化。 */
+.fx-atmosphere {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 12;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 320ms var(--ease-out);
+}
+.fx-atmosphere.is-off {
+  opacity: 0;
+}
+
+/* 可爱 Galgame 主题指针（仅桌面精细指针设备启用，输入框与 iframe 自动恢复系统光标） */
+@media (hover: hover) and (pointer: fine) {
+  html.has-gal-cursor,
+  html.has-gal-cursor * {
+    cursor: none !important;
+  }
+  html.has-gal-cursor :where(input:not([type="radio"]):not([type="checkbox"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"], iframe) {
+    cursor: auto !important;
+  }
+  html.has-gal-cursor :is(input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], textarea, [contenteditable="true"]) {
+    cursor: text !important;
+  }
+  .fx-cursor-arrow {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 9998;
+    width: 28px;
+    height: 28px;
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform;
+    transition: opacity 150ms var(--ease-out);
+  }
+  .fx-cursor-arrow.is-visible { opacity: 1; }
+  .fx-cursor-arrow svg {
+    display: block;
+    width: 28px;
+    height: 28px;
+    overflow: visible;
+    filter: drop-shadow(0 2px 5px rgba(18, 30, 26, .24));
+    transform-origin: 3px 3px;
+    transition: transform 160ms cubic-bezier(.34, 1.56, .64, 1);
+  }
+  :root[data-theme="hoshizora"] .fx-cursor-arrow svg {
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 55%, transparent));
+  }
+  .fx-cursor-arrow.is-hover svg { transform: scale(1.12) rotate(-8deg); }
+  .fx-cursor-arrow.is-down svg { transform: scale(.84) rotate(-4deg); }
+  .fx-cursor-arrow .fx-cursor-body {
+    fill: var(--surface);
+    stroke: var(--accent);
+    stroke-width: 1.75;
+    stroke-linejoin: round;
+  }
+  .fx-cursor-arrow .fx-cursor-gem { fill: var(--accent); }
+  :root[data-theme="sakura"] .fx-cursor-arrow .fx-cursor-gem { fill: var(--sakura); }
+  :root[data-theme="hoshizora"] .fx-cursor-arrow .fx-cursor-gem { fill: var(--yuzu); }
+  .fx-cursor-arrow .fx-cursor-sparkle {
+    fill: var(--yuzu);
+    opacity: .55;
+    transform-origin: 21px 19px;
+    transform: scale(.75);
+    transition: opacity 180ms var(--ease-out), transform 220ms cubic-bezier(.34, 1.56, .64, 1);
+  }
+  .fx-cursor-arrow.is-hover .fx-cursor-sparkle {
+    opacity: 1;
+    transform: scale(1.15) rotate(22deg);
+  }
+  .fx-cursor-halo {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 9997;
+    width: 26px;
+    height: 26px;
+    margin: -13px 0 0 -13px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform;
+    transition: opacity 180ms var(--ease-out), width 200ms var(--ease-out), height 200ms var(--ease-out),
+      margin 200ms var(--ease-out), background-color 200ms var(--ease-out), border-color 200ms var(--ease-out);
+  }
+  .fx-cursor-halo.is-visible { opacity: .85; }
+  .fx-cursor-halo.is-hover {
+    width: 38px;
+    height: 38px;
+    margin: -19px 0 0 -19px;
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .fx-cursor-halo.is-down {
+    width: 20px;
+    height: 20px;
+    margin: -10px 0 0 -10px;
+    opacity: 1;
+  }
+}
+
 /* 阶段卡片朝指针方向轻微倾斜。挂在 li 上，卡片自身的按压 transform 不受影响。 */
 .phase-grid > li {
   transform: perspective(60rem) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
@@ -182,10 +297,29 @@
   from { opacity: 0; transform: translateY(1.2rem) scale(.8); }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .closed-chibi {
+    animation: fx-chibi-float 5.2s var(--ease-in-out) infinite alternate;
+  }
+  .vn-caret {
+    animation: fx-caret-blink 1.8s var(--ease-in-out) infinite;
+  }
+}
+@keyframes fx-chibi-float {
+  from { transform: translateY(0); }
+  to { transform: translateY(-5px); }
+}
+@keyframes fx-caret-blink {
+  0%, 100% { opacity: 1; transform: translateY(0); }
+  50% { opacity: .45; transform: translateY(2px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .fx-spark-layer, .fx-grid, .fx-nav-pill, .fx-list-glider { display: none; }
+  .fx-spark-layer, .fx-grid, .fx-nav-pill, .fx-list-glider, .fx-atmosphere, .fx-atmosphere-toggle { display: none; }
+  .fx-cursor-arrow, .fx-cursor-halo { display: none !important; }
   .phase-grid > li { transform: none; }
   [data-magnet] { translate: none; }
   [data-reveal] { opacity: 1; filter: none; transform: none; }
   .result-list.fx-enter .work-card { animation: none; }
+  .closed-chibi, .vn-caret { animation: none; transform: none; opacity: 1; }
 }

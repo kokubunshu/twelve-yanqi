@@ -293,7 +293,15 @@
 .nav-admin:hover { background: var(--accent-surface); border-color: var(--accent); }
 
 @media (max-width: 860px) {
-  .nav-admin { margin-top: var(--space-2); text-align: center; }
+  .nav-admin {
+    display: inline-flex;
+    align-items: center;
+    margin-top: .5rem;
+    padding: .32rem .85rem;
+    border-radius: var(--radius-pill);
+    background: var(--surface-soft);
+    font-size: var(--text-xs);
+  }
 }
 @media (max-width: 640px) {
   .admin-table th,
