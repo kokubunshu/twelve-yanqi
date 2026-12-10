@@ -133,6 +133,19 @@
   box-shadow: var(--shadow-md);
   transform: translateY(-2px);
 }
+.pool-card.is-new {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #pool-list .pool-card.is-new {
+    animation: fx-pool-new 620ms var(--ease-out) backwards;
+  }
+}
+@keyframes fx-pool-new {
+  from { opacity: .55; transform: translateY(.35rem); }
+}
+
 .pool-cover {
   position: relative;
   width: 3.25rem;

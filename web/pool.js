@@ -18,47 +18,83 @@
   const sourceNames = { bangumi: "Bangumi", vndb: "VNDB" };
   let timer = 0;
   let poolRequest;
+  let hasLoaded = false;
+  let cardsByKey = new Map();
 
-  function render(pool, animate) {
-    list.replaceChildren();
-    total.textContent = String(pool.works_count);
-    empty.hidden = pool.works.length > 0;
-    const cards = [];
-    for (const work of pool.works) {
-      const item = document.createElement("li");
-      item.className = "pool-card has-work-details";
+  function createCard(work) {
+    const item = document.createElement("li");
+    item.className = "pool-card has-work-details";
 
-      const cover = document.createElement("div");
-      cover.className = "pool-cover";
-      cover.setAttribute("aria-hidden", "true");
-      if (work.cover_url) {
-        const image = catalogCoverImage(work);
-        if (image) cover.append(image);
-      }
-
-      const text = document.createElement("div");
-      const title = document.createElement("p");
-      title.className = "pool-title";
-      title.append(workDetailsTrigger(work));
-      const source = document.createElement("p");
-      source.className = "pool-source";
-      source.textContent = (sourceNames[work.source] || work.source) + " · " + work.source_id;
-      text.append(title, source);
-
-      item.append(cover, text);
-      list.append(item);
-      cards.push(item);
+    const cover = document.createElement("div");
+    cover.className = "pool-cover";
+    cover.setAttribute("aria-hidden", "true");
+    if (work.cover_url) {
+      const image = catalogCoverImage(work);
+      if (image) cover.append(image);
     }
-    if (animate) {
+
+    const text = document.createElement("div");
+    const title = document.createElement("p");
+    title.className = "pool-title";
+    title.append(workDetailsTrigger(work));
+    const source = document.createElement("p");
+    source.className = "pool-source";
+    source.textContent = (sourceNames[work.source] || work.source) + " · " + work.source_id;
+    text.append(title, source);
+    item.append(cover, text);
+    return item;
+  }
+
+  function render(pool) {
+    const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    const next = new Map();
+    for (const work of pool.works) {
+      const key = work.source + ":" + work.source_id;
+      const old = cardsByKey.get(key);
+      const sameDetails = old && old.work.title === work.title &&
+        old.work.original_title === work.original_title && old.work.cover_url === work.cover_url;
+      if (sameDetails) {
+        next.set(key, old);
+        continue;
+      }
+      const card = createCard(work);
+      if (hasLoaded && !old) {
+        card.classList.add("is-new");
+        setTimeout(() => card.classList.remove("is-new"), 1400);
+      }
+      next.set(key, { card, work });
+    }
+    for (const [key, old] of cardsByKey) {
+      if (next.get(key) !== old) old.card.remove();
+    }
+
+    let position = list.firstElementChild;
+    for (const { card } of next.values()) {
+      if (position === card) position = position.nextElementSibling;
+      else list.insertBefore(card, position);
+    }
+    if (focused?.isConnected && document.activeElement !== focused) {
+      focused.focus({ preventScroll: true });
+    }
+    cardsByKey = next;
+
+    total.textContent = String(pool.works_count);
+    empty.hidden = next.size > 0;
+    if (!hasLoaded && next.size > 0) {
       list.classList.add("is-stagger");
+      const cards = [...next.values()].map(({ card }) => card);
       cards.forEach((card, index) => {
         card.style.animationDelay = (Math.min(index, 9) * 45) + "ms";
       });
-      setTimeout(() => list.classList.remove("is-stagger"), 1200);
+      setTimeout(() => {
+        list.classList.remove("is-stagger");
+        for (const card of cards) card.style.removeProperty("animation-delay");
+      }, 1200);
     }
+    hasLoaded = true;
   }
 
-  async function loadPool(animate) {
+  async function loadPool() {
     if (poolRequest) return;
     const request = new AbortController();
     poolRequest = request;
@@ -68,7 +104,7 @@
       const data = await response.json();
       if (request.signal.aborted) return;
       error.hidden = true;
-      render(data, animate);
+      render(data);
     } catch {
       if (!request.signal.aborted) error.hidden = false;
     } finally {
@@ -88,8 +124,8 @@
     if (view.hidden || section.dataset.subtab !== "pool" || document.hidden) {
       stopPolling();
     } else if (!timer) {
-      loadPool(true);
-      timer = setInterval(() => loadPool(false), 20000);
+      loadPool();
+      timer = setInterval(loadPool, 20000);
     }
   }
 
