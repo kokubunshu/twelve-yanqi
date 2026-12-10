@@ -85,6 +85,9 @@ var poolCSS string
 //go:embed web/pool.js
 var poolJS string
 
+//go:embed web/theme.js
+var themeJS string
+
 //go:embed web/chibi/*.webp
 var stageChibis embed.FS
 
@@ -242,6 +245,10 @@ func newApp(cfg config, db *sql.DB) *app {
 	a.mux.HandleFunc("GET /pool.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = io.WriteString(w, poolJS)
+	})
+	a.mux.HandleFunc("GET /theme.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = io.WriteString(w, themeJS)
 	})
 	return a
 }

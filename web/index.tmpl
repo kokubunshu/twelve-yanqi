@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f6f6">
+  <meta name="theme-color" content="#f7f9f4">
   <title>{{if .Current.Name}}{{.Current.Name}} · {{else if .SignedIn}}活动中控 · {{end}}十二盐器</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/motion.css">
   <link rel="stylesheet" href="/pool.css">
   {{if .Admin}}<link rel="stylesheet" href="/admin.css">{{end}}
+  <script src="/theme.js"></script>
   {{if .SignedIn}}
   <script src="/nomination-export.js" defer></script>
   <script src="/work-details.js" defer></script>
@@ -25,14 +26,29 @@
       <img src="/club-logo.png" alt="" width="46" height="46">
       <span class="brand-text"><strong>十二盐器</strong><small>盐城工学院视觉小说同好会</small></span>
     </a>
-    {{if .SignedIn}}
-    <div class="account">
-      {{if .Name}}<span class="account-name">{{.Name}}</span>{{end}}
-      <form action="/auth/logout" method="post">
-        <button type="submit" class="button outline compact">退出登录</button>
-      </form>
+    <div class="header-actions">
+      <div class="theme-switcher" role="group" aria-label="配色主题">
+        <button type="button" class="theme-chip" data-theme-value="wakaba" aria-pressed="true" title="青叶日和"><span class="theme-swatch" aria-hidden="true"></span><span>青叶</span></button>
+        <button type="button" class="theme-chip" data-theme-value="sakura" aria-pressed="false" title="樱吹雪"><span class="theme-swatch" aria-hidden="true"></span><span>樱雪</span></button>
+        <button type="button" class="theme-chip" data-theme-value="sora" aria-pressed="false" title="海风夏空"><span class="theme-swatch" aria-hidden="true"></span><span>夏空</span></button>
+        <button type="button" class="theme-chip" data-theme-value="yuki" aria-pressed="false" title="白雪冬夜"><span class="theme-swatch" aria-hidden="true"></span><span>初雪</span></button>
+        <button type="button" class="theme-chip" data-theme-value="hoshizora" aria-pressed="false" title="星夜剧场（暗色）"><span class="theme-swatch" aria-hidden="true"></span><span>星夜</span></button>
+      </div>
+      <button type="button" class="fx-atmosphere-toggle" id="atmosphere-toggle" aria-pressed="true" aria-label="关闭氛围特效与可爱指针" title="关闭氛围特效与可爱指针">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M12 2.5L14.2 9.2L21 11.5L14.2 13.8L12 20.5L9.8 13.8L3 11.5L9.8 9.2Z"/>
+          <line class="fx-toggle-slash" x1="4" y1="20" x2="20" y2="4"/>
+        </svg>
+      </button>
+      {{if .SignedIn}}
+      <div class="account">
+        {{if .Name}}<span class="account-name">{{.Name}}</span>{{end}}
+        <form action="/auth/logout" method="post">
+          <button type="submit" class="button outline compact">退出登录</button>
+        </form>
+      </div>
+      {{end}}
     </div>
-    {{end}}
   </header>
 
   {{if .SignedIn}}
@@ -104,6 +120,10 @@
             <span class="stage-state active">{{.State}}</span>
           </div>
           <p>选择 3–12 部视觉小说，整理你的提名名单。</p>
+          <div class="mobile-subtabs" role="tablist" aria-label="提名视图">
+            <button type="button" class="mobile-subtab" data-subtab="form" aria-current="true">提名表</button>
+            <button type="button" class="mobile-subtab" data-subtab="pool" aria-current="false">实时提名池</button>
+          </div>
         </header>
         <div class="nomination-layout">
           <div class="nomination-discovery">
@@ -225,9 +245,17 @@
         <p>{{.Description}}</p>
       </section>
       <section class="closed-panel" aria-labelledby="closed-title-{{$index}}">
-        <h2 id="closed-title-{{$index}}">当前可参与提名</h2>
-        <p>你可以在提名页搜索作品并整理名单。</p>
-        <a href="/nomination" class="button">进入提名 <span aria-hidden="true">↗</span></a>
+        <div class="closed-panel-copy">
+          <p class="closed-panel-kicker" aria-hidden="true">INTERLUDE · {{.Name}}</p>
+          <h2 id="closed-title-{{$index}}">当前可参与提名</h2>
+          <p>你可以在提名页搜索作品并整理名单。<span class="vn-caret" aria-hidden="true">▼</span></p>
+          <a href="/nomination" class="button">进入提名 <span aria-hidden="true">↗</span></a>
+        </div>
+        {{if .Chibi}}
+        <div class="closed-panel-art" aria-hidden="true">
+          <img class="closed-chibi" src="/chibi/{{.Chibi}}" alt="" width="256" height="256" loading="lazy" decoding="async">
+        </div>
+        {{end}}
       </section>
       {{end}}
       </div>

@@ -1,6 +1,125 @@
 /* 动效层。依赖 styles.css 的令牌，页面需同时引入两者。
    效果由 motion.js 按现有类名挂载，这里不改动任何现有规则。 */
 
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 9999; }
+
+/* 四季物候氛围层：仅前台挂载，z-index 处于卡片之上但中央阅读区会自动淡化。 */
+.fx-atmosphere {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 12;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 320ms var(--ease-out);
+}
+.fx-atmosphere.is-off {
+  opacity: 0;
+}
+
+/* 可爱 Galgame 主题指针（仅桌面精细指针设备启用，输入框与 iframe 自动恢复系统光标） */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html.has-gal-cursor:where(:not(:has(dialog:modal))),
+  html.has-gal-cursor:where(:not(:has(dialog:modal))) * {
+    cursor: none !important;
+  }
+  /* The custom cursor is in the document, below the browser's modal top layer. */
+  html:has(dialog:modal) :is(.fx-cursor-arrow, .fx-cursor-halo) {
+    visibility: hidden;
+  }
+  html.has-gal-cursor :where(input:not([type="radio"]):not([type="checkbox"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"], iframe) {
+    cursor: auto !important;
+  }
+  html.has-gal-cursor :is(input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], textarea, [contenteditable="true"]) {
+    cursor: text !important;
+  }
+  .fx-cursor-arrow {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 9998;
+    width: 28px;
+    height: 28px;
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform;
+    transition: opacity 150ms var(--ease-out);
+  }
+  .fx-cursor-arrow.is-visible { opacity: 1; }
+  .fx-cursor-arrow svg {
+    display: block;
+    width: 28px;
+    height: 28px;
+    overflow: visible;
+    filter: drop-shadow(0 2px 5px rgba(18, 30, 26, .24));
+    transform-origin: 3px 3px;
+    transition: transform 160ms cubic-bezier(.34, 1.56, .64, 1);
+  }
+  :root[data-theme="hoshizora"] .fx-cursor-arrow svg {
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 55%, transparent));
+  }
+  .fx-cursor-arrow.is-hover svg { transform: scale(1.12) rotate(-8deg); }
+  .fx-cursor-arrow.is-down svg { transform: scale(.84) rotate(-4deg); }
+  .fx-cursor-arrow .fx-cursor-body {
+    fill: var(--surface);
+    stroke: var(--accent);
+    stroke-width: 1.75;
+    stroke-linejoin: round;
+  }
+  .fx-cursor-arrow .fx-cursor-gem { fill: var(--accent); }
+  :root[data-theme="sakura"] .fx-cursor-arrow .fx-cursor-gem { fill: var(--sakura); }
+  :root[data-theme="hoshizora"] .fx-cursor-arrow .fx-cursor-gem { fill: var(--yuzu); }
+  .fx-cursor-arrow .fx-cursor-sparkle {
+    fill: var(--yuzu);
+    opacity: .55;
+    transform-origin: 21px 19px;
+    transform: scale(.75);
+    transition: opacity 180ms var(--ease-out), transform 220ms cubic-bezier(.34, 1.56, .64, 1);
+  }
+  .fx-cursor-arrow.is-hover .fx-cursor-sparkle {
+    opacity: 1;
+    transform: scale(1.15) rotate(22deg);
+  }
+  .fx-cursor-halo {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 9997;
+    width: 26px;
+    height: 26px;
+    margin: -13px 0 0 -13px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform;
+    transition: opacity 180ms var(--ease-out), width 200ms var(--ease-out), height 200ms var(--ease-out),
+      margin 200ms var(--ease-out), background-color 200ms var(--ease-out), border-color 200ms var(--ease-out);
+  }
+  .fx-cursor-halo.is-visible { opacity: .85; }
+  .fx-cursor-halo.is-hover {
+    width: 38px;
+    height: 38px;
+    margin: -19px 0 0 -19px;
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .fx-cursor-halo.is-down {
+    width: 20px;
+    height: 20px;
+    margin: -10px 0 0 -10px;
+    opacity: 1;
+  }
+}
+
 /* 阶段卡片朝指针方向轻微倾斜。挂在 li 上，卡片自身的按压 transform 不受影响。 */
 .phase-grid > li {
   transform: perspective(60rem) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
@@ -14,9 +133,12 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(7rem 7rem at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, .75), transparent 70%);
+  background: radial-gradient(7rem 7rem at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, .6), transparent 70%);
   opacity: var(--spot, 0);
   transition: opacity 220ms var(--ease-out);
+}
+[data-theme="hoshizora"] .button[data-specular]::before {
+  background: radial-gradient(7rem 7rem at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 32%, white 28%), transparent 70%);
 }
 
 /* 主按钮轻微吸附指针 */
@@ -31,11 +153,12 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: 2px;
-  height: .55rem;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: var(--accent);
+  width: 3px;
+  height: .6rem;
+  margin-left: -1.5px;
+  border-radius: 999px;
+  background: var(--spark-color, var(--accent));
+  box-shadow: 0 0 6px color-mix(in srgb, var(--spark-color, var(--accent)) 40%, transparent);
   transform: rotate(var(--angle)) translateY(-.35rem);
   animation: fx-spark 520ms var(--ease-out) forwards;
 }
@@ -48,16 +171,19 @@
 @media (min-width: 861px) {
   .site-nav { position: relative; }
   .site-nav a { z-index: 1; }
-  .site-nav a[aria-current] { background: transparent; }
+  .site-nav.has-nav-pill a[aria-current] { background: transparent; }
+  .site-nav.has-nav-pill a[aria-current]::before { display: none; }
   .fx-nav-pill {
     position: absolute;
     z-index: 0;
     top: 0;
     left: 0;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     background: var(--accent-surface);
+    box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent-line) 45%, transparent);
     pointer-events: none;
-    transition: translate 340ms var(--ease-out), width 340ms var(--ease-out), height 340ms var(--ease-out);
+    transition: translate 340ms var(--ease-out), width 340ms var(--ease-out), height 340ms var(--ease-out),
+      opacity 180ms var(--ease-out);
   }
 }
 
@@ -80,11 +206,15 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: radial-gradient(circle, var(--line-strong) 1px, transparent 1.5px);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--line-strong) 60%, transparent) 1.25px, transparent 1.75px);
   background-size: 22px 22px;
   -webkit-mask-image: radial-gradient(26rem 26rem at var(--mx, 50%) var(--my, 50%), #000, transparent 78%);
   mask-image: radial-gradient(26rem 26rem at var(--mx, 50%) var(--my, 50%), #000, transparent 78%);
-  opacity: .5;
+  opacity: .55;
+}
+[data-theme="hoshizora"] .fx-grid {
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--accent) 38%, transparent) 1.25px, transparent 1.75px);
+  opacity: .45;
 }
 
 /* 搜索结果：弹簧入场 + 悬停时在卡片间滑动的选中底块 */
@@ -94,12 +224,17 @@
   top: 0;
   left: 0;
   z-index: 2;
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, .22);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent-surface) 45%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-line) 70%, transparent);
   pointer-events: none;
   opacity: 0;
   transition: translate 300ms cubic-bezier(.34, 1.4, .64, 1), width 300ms cubic-bezier(.34, 1.4, .64, 1),
     height 300ms cubic-bezier(.34, 1.4, .64, 1), opacity 220ms var(--ease-out);
+}
+[data-theme="hoshizora"] .fx-list-glider {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-line) 65%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   /* :nth-child(n) 只是为了压过 styles.css 里同样作用于前四张卡的入场规则 */
@@ -166,10 +301,29 @@
   from { opacity: 0; transform: translateY(1.2rem) scale(.8); }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .closed-chibi {
+    animation: fx-chibi-float 5.2s var(--ease-in-out) infinite alternate;
+  }
+  .vn-caret {
+    animation: fx-caret-blink 1.8s var(--ease-in-out) infinite;
+  }
+}
+@keyframes fx-chibi-float {
+  from { transform: translateY(0); }
+  to { transform: translateY(-5px); }
+}
+@keyframes fx-caret-blink {
+  0%, 100% { opacity: 1; transform: translateY(0); }
+  50% { opacity: .45; transform: translateY(2px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .fx-spark-layer, .fx-grid, .fx-nav-pill, .fx-list-glider { display: none; }
+  .fx-spark-layer, .fx-grid, .fx-nav-pill, .fx-list-glider, .fx-atmosphere, .fx-atmosphere-toggle { display: none; }
+  .fx-cursor-arrow, .fx-cursor-halo { display: none !important; }
   .phase-grid > li { transform: none; }
   [data-magnet] { translate: none; }
   [data-reveal] { opacity: 1; filter: none; transform: none; }
   .result-list.fx-enter .work-card { animation: none; }
+  .closed-chibi, .vn-caret { animation: none; transform: none; opacity: 1; }
 }
