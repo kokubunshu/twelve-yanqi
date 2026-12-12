@@ -38,6 +38,7 @@
   function replay(ids, answers) {
     let at = 0;
     let pair;
+    const compared = new Set();
     function sort(items) {
       if (items.length < 2 || pair) return items.map(id => [id]);
       const mid = Math.floor(items.length / 2);
@@ -50,6 +51,8 @@
           break;
         }
         const answer = answers[at++];
+        for (const id of left[0]) compared.add(id);
+        for (const id of right[0]) compared.add(id);
         if (answer === "1") run.push(left.shift());
         else if (answer === "2") run.push(right.shift());
         else run.push(left.shift().concat(right.shift()));
@@ -57,7 +60,7 @@
       return run.concat(left, right);
     }
     const blocks = sort(ids);
-    return { blocks, pair };
+    return { blocks, pair, compared };
   }
 
   // Only ask the voter to split a tie if the block spans a tier boundary.
@@ -365,17 +368,32 @@
       refresh();
     }
 
-    function shelf(ids, provisional = false) {
+    function shelf(ids, provisional = false, comparing = new Set()) {
       const list = el("div", "bl-shelf");
       tiers.forEach((grade, index) => {
         const row = el("div", "bl-tier", el("strong", "", grade, el("small", "", (4 - index) + " 分")));
         for (let slot = 0; slot < 3; slot++) {
           const work = works.get(ids[3 * index + slot]);
-          row.append(work ? el("div", "bl-title", cover(work), detail(work)) : el("span", "bl-empty", "·"));
+          if (!work) {
+            const empty = el("span", "bl-empty", "—");
+            empty.setAttribute("aria-hidden", "true");
+            row.append(empty);
+            continue;
+          }
+          const card = el("div", "bl-title", cover(work), detail(work));
+          card.dataset.work = work.id;
+          card.classList.toggle("bl-title-comparing", comparing.has(work.id));
+          row.append(card);
         }
         list.append(row);
       });
-      return el("div", "bl-board", el("h3", "", letter(current) + " 组 · " + (provisional ? "暂定分档" : "我的分档")), list);
+      const board = el("div", "bl-board", el("h3", "", letter(current) + " 组 · " + (provisional ? "暂定分档" : "我的分档")));
+      board.dataset.group = current;
+      if (provisional && comparing.size) {
+        board.append(note("仅显示已比较的作品，后续选择可能改变分档。底部标线代表当前正在比较。"));
+      }
+      board.append(list);
+      return board;
     }
 
     function drawVoting(previous = []) {
@@ -385,7 +403,33 @@
       const i = current;
       const group = data.groups[i];
       const answers = draft.answers[i];
-      const { blocks, pair } = replay(group.map(work => work.id), answers);
+      const { blocks, pair, compared } = replay(group.map(work => work.id), answers);
+      const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const oldBoard = area.querySelector('.bl-board[data-group="' + i + '"]');
+      const oldPositions = new Map();
+      if (motion && oldBoard) {
+        for (const card of oldBoard.querySelectorAll(".bl-title[data-work]")) {
+          oldPositions.set(card.dataset.work, card.getBoundingClientRect());
+        }
+      }
+      function animateShelf() {
+        if (!motion || !oldBoard) return;
+        for (const card of area.querySelectorAll(".bl-board .bl-title[data-work]")) {
+          const prior = oldPositions.get(card.dataset.work);
+          const now = card.getBoundingClientRect();
+          if (!prior) {
+            card.animate([{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }],
+              { duration: 190, easing: "ease-out" });
+          } else {
+            const dx = prior.left - now.left;
+            const dy = prior.top - now.top;
+            // A different screen may move the whole board out of view.
+            if (Math.abs(dx) + Math.abs(dy) < 2 || Math.abs(dy) > 240) continue;
+            card.animate([{ transform: "translate(" + dx + "px," + dy + "px)" }, { transform: "none" }],
+              { duration: 240, easing: "cubic-bezier(.2,.75,.25,1)" });
+          }
+        }
+      }
       const undo = button("↶ 撤销上一步", () => undoNow?.());
       undo.disabled = !answers.length;
       undoNow = () => {
@@ -437,11 +481,11 @@
             note("这些作品在比较中并列，跨越了分档线。点击封面安排位置，每次选择后自动保存。"),
             pool, shelf(tie.ids, true));
         }
+        animateShelf();
         return;
       }
 
       const compare = el("div", "bl-compare");
-      const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
       const pairKeys = pair.map(block => block.join(","));
       const choices = [];
       const counter = el("span", "", "10 秒");
@@ -508,7 +552,9 @@
       area.replaceChildren(el("div", "bl-row", step, el("label", "bl-clock", timed, counter, "超时选「差不多」")),
         el("h2", "bl-question", "你更喜欢哪一部？"), compare,
         el("div", "bl-options", undo, tie),
-        note("点选封面，或按 1 / 2、← / →。按 3 选「差不多」，按退格键撤销。完成本组后可查看分档。"));
+        note("点选封面，或按 1 / 2、← / →。按 3 选「差不多」，按退格键撤销。"),
+        shelf(blocks.flat().map(id => compared.has(id) ? id : null), true, new Set(pair.flat())));
+      animateShelf();
       if (draft.timed && active() && !issue) {
         let seconds = 10;
         timer = setInterval(() => {

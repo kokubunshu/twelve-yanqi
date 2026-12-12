@@ -191,7 +191,7 @@
 .bl-more { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: var(--space-2); font-size: var(--text-xs); color: var(--muted); }
 .bl-options { justify-content: center; }
 .bl-board { padding-top: var(--space-3); }
-.bl-shelf { display: grid; gap: var(--space-2); }
+.bl-shelf { display: grid; gap: var(--space-2); isolation: isolate; }
 .bl-tier {
   display: grid;
   grid-template-columns: 4.5rem repeat(3, minmax(0,1fr));
@@ -200,7 +200,7 @@
   background: var(--surface-soft);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  overflow: hidden;
+  min-height: 3.65rem;
 }
 .bl-tier > strong {
   display: grid;
@@ -212,6 +212,7 @@
   color: var(--text);
   background: var(--sakura-surface);
   border-right: 3px solid var(--sakura);
+  border-radius: var(--radius) 0 0 var(--radius);
 }
 .bl-tier:nth-child(2) > strong { background: var(--yuzu-surface); border-color: var(--yuzu); }
 .bl-tier:nth-child(3) > strong { background: var(--sky-surface); border-color: var(--sky); }
@@ -219,6 +220,8 @@
 .bl-tier small { font: 500 var(--text-2xs) var(--font-sans); }
 .bl-title { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); padding: var(--space-2) var(--space-2) var(--space-2) 0; }
 .bl-title .bl-cover { flex: none; width: 2.5rem; height: 3.2rem; border-radius: var(--radius-sm); }
+.bl-board .bl-title { min-width: 0; position: relative; }
+.bl-board .bl-title-comparing { box-shadow: inset 0 -2px var(--accent); }
 .bl-title .bl-cover::before { content: "—"; }
 .bl-empty { align-self: center; text-align: center; color: var(--line-strong); }
 .bl-table-box { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); }
@@ -274,10 +277,17 @@
   .bl-tab span { font-size: var(--text-2xs); }
   .bl-grid { grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--space-4) var(--space-3); }
   .bl-choice-title { font-size: var(--text-sm); padding: var(--space-2); }
-  .bl-choice-title kbd, .bl-tier .bl-cover { display: none; }
+  .bl-choice-title kbd { display: none; }
   .bl-step progress { width: 4rem; }
   .bl-tier { grid-template-columns: 3rem repeat(3,minmax(0,1fr)); gap: .4rem; }
-  .bl-tier .bl-title { padding-right: .2rem; font-size: var(--text-2xs); }
+  .bl-tier .bl-title { flex-direction: column; align-items: flex-start; gap: .25rem; padding-right: .2rem; font-size: var(--text-2xs); }
+  .bl-tier .bl-cover { width: 100%; height: 2.6rem; }
+  .bl-tier .work-details-trigger {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
   .bl-dock { gap: var(--space-2); padding: var(--space-2); }
   .bl-status { width: 100%; text-align: center; font-size: var(--text-xs); }
   .bl-dock > .button { flex: auto; padding-inline: var(--space-2); font-size: var(--text-sm); }
