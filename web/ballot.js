@@ -35,7 +35,7 @@
 
   // Replay in the same left-first order as the server. Each run contains
   // blocks of equal preference. Only the two heads need to be compared.
-  function replay(ids, answers) {
+  function replayMerge(ids, answers) {
     let at = 0;
     let pair;
     const compared = new Set();
@@ -61,6 +61,38 @@
     }
     const blocks = sort(ids);
     return { blocks, pair, compared };
+  }
+
+  const insertionPrefix = "i";
+  const comparisonCount = answers => answers.startsWith(insertionPrefix) ? answers.length - 1 : answers.length;
+
+  // Establish one new work's position before moving to the next candidate.
+  function replayInsertion(ids, answers) {
+    const blocks = [[ids[0]]];
+    let at = 1;
+    for (const id of ids.slice(1)) {
+      let low = 0;
+      let high = blocks.length;
+      let tied = false;
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        const answer = answers[at++];
+        if (!answer) return { blocks, pair: [[id], blocks[middle]] };
+        if (answer === "3") {
+          blocks[middle].push(id);
+          tied = true;
+          break;
+        }
+        if (answer === "1") high = middle;
+        else low = middle + 1;
+      }
+      if (!tied) blocks.splice(low, 0, [id]);
+    }
+    return { blocks };
+  }
+
+  function replay(ids, answers) {
+    return answers.startsWith(insertionPrefix) ? replayInsertion(ids, answers) : replayMerge(ids, answers);
   }
 
   // Only ask the voter to split a tie if the block spans a tier boundary.
@@ -182,7 +214,7 @@
         works = new Map(data.groups.flat().map(work => [work.id, work]));
         draft = {
           groups: data.groups.map((_, i) => (initial?.groups?.[i] || []).slice()),
-          answers: voting ? data.groups.map((_, i) => initial?.answers?.[i] || "") : [],
+          answers: voting ? data.groups.map((_, i) => initial?.answers?.[i] || insertionPrefix) : [],
           timed: voting && !!initial?.timed,
         };
         picks = data.groups.map((_, i) => (initial?.picks?.[i] || []).slice());
@@ -242,7 +274,7 @@
       const label = data.submitted ? "已提交" : "草稿";
       for (const [i, tab] of Array.from(tabs.children).entries()) {
         const valid = complete(i);
-        const progress = voting ? (valid ? "已分档" : draft.answers[i].length + " 次") :
+        const progress = voting ? (valid ? "已分档" : comparisonCount(draft.answers[i]) + " 次") :
           (draft.groups[i].length + " / " + data.max + " 部");
         tab.setAttribute("aria-pressed", String(i === current));
         tab.lastChild.textContent = (valid ? "✓ " : "") + progress;
@@ -390,7 +422,7 @@
       const board = el("div", "bl-board", el("h3", "", letter(current) + " 组 · " + (provisional ? "暂定分档" : "我的分档")));
       board.dataset.group = current;
       if (provisional && comparing.size) {
-        board.append(note("仅显示已比较的作品，后续选择可能改变分档。底部标线代表当前正在比较。"));
+        board.append(note("已定位的作品会随新作品进入而重新分档。底部标线代表当前的比较对象。"));
       }
       board.append(list);
       return board;
@@ -404,6 +436,7 @@
       const group = data.groups[i];
       const answers = draft.answers[i];
       const { blocks, pair, compared } = replay(group.map(work => work.id), answers);
+      const count = comparisonCount(answers);
       const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
       const oldBoard = area.querySelector('.bl-board[data-group="' + i + '"]');
       const oldPositions = new Map();
@@ -431,10 +464,10 @@
         }
       }
       const undo = button("↶ 撤销上一步", () => undoNow?.());
-      undo.disabled = !answers.length;
+      undo.disabled = !count;
       undoNow = () => {
         const latest = draft.answers[i];
-        if (!latest.length || submitting || !active()) return;
+        if (!comparisonCount(latest) || submitting || !active()) return;
         if (picks[i].length) picks[i].pop();
         else draft.answers[i] = latest.slice(0, -1);
         draft.groups[i] = [];
@@ -456,7 +489,7 @@
           tools.append(button("本组重新比较", async () => {
             if (!await confirmAction(root, "将清空本组比较记录，其他组和已提交的选票不受影响。", "重新比较")) return;
             draft.groups[i] = [];
-            draft.answers[i] = "";
+            draft.answers[i] = insertionPrefix;
             picks[i] = [];
             drawVoting();
             changed();
@@ -540,20 +573,21 @@
         drawVoting();
         changed();
       });
-      const step = el("div", "bl-step", el("span", "", "第 " + (answers.length + 1) + " 次 · 最多 33 次"),
+      const step = el("div", "bl-step", el("span", "", "第 " + (count + 1) + " 次 · 最多 33 次"),
         el("progress"));
       step.lastChild.setAttribute("aria-label", "本组比较次数");
       step.lastChild.max = 33;
-      step.lastChild.value = answers.length;
+      step.lastChild.value = count;
       const tie = button("差不多", event => {
         if (compare.isConnected && event.detail <= 1) answerNow?.("3");
       }, "button outline");
       tie.append(el("kbd", "", "3"));
       area.replaceChildren(el("div", "bl-row", step, el("label", "bl-clock", timed, counter, "超时选「差不多」")),
         el("h2", "bl-question", "你更喜欢哪一部？"), compare,
+        compared ? "" : note("正在定位第 " + (blocks.flat().length + 1) + " / " + group.length + " 部作品"),
         el("div", "bl-options", undo, tie),
         note("点选封面，或按 1 / 2、← / →。按 3 选「差不多」，按退格键撤销。"),
-        shelf(blocks.flat().map(id => compared.has(id) ? id : null), true, new Set(pair.flat())));
+        shelf(blocks.flat().map(id => !compared || compared.has(id) ? id : null), true, new Set(pair.flat())));
       animateShelf();
       if (draft.timed && active() && !issue) {
         let seconds = 10;

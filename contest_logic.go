@@ -329,7 +329,42 @@ func replayComparison(ids []int64, answers *string) [][]int64 {
 	return append(append(blocks, left...), right...)
 }
 
+// An i prefix identifies the insertion question order. Existing ballots without
+// it continue to use the merge question order so saved answers keep their meaning.
+func replayInsertion(ids []int64, answers *string) [][]int64 {
+	blocks := [][]int64{{ids[0]}}
+	for _, id := range ids[1:] {
+		low, high := 0, len(blocks)
+		tied := false
+		for low < high {
+			if len(*answers) == 0 {
+				return nil
+			}
+			middle := (low + high) / 2
+			choice := (*answers)[0]
+			*answers = (*answers)[1:]
+			switch choice {
+			case '1':
+				high = middle
+			case '2':
+				low = middle + 1
+			case '3':
+				blocks[middle] = append(blocks[middle], id)
+				tied = true
+			}
+			if tied {
+				break
+			}
+		}
+		if !tied {
+			blocks = slices.Insert(blocks, low, []int64{id})
+		}
+	}
+	return blocks
+}
+
 func checkComparison(ids []int64, answers string, order []int64) bool {
+	answers, insertion := strings.CutPrefix(answers, "i")
 	if len(ids) != 12 || len(answers) > 33 || strings.Trim(answers, "123") != "" {
 		return false
 	}
@@ -340,7 +375,12 @@ func checkComparison(ids []int64, answers string, order []int64) bool {
 		}
 		seen[id] = true
 	}
-	blocks := replayComparison(ids, &answers)
+	var blocks [][]int64
+	if insertion {
+		blocks = replayInsertion(ids, &answers)
+	} else {
+		blocks = replayComparison(ids, &answers)
+	}
 	if answers != "" {
 		return false
 	}

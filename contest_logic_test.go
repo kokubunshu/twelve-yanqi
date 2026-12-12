@@ -219,3 +219,18 @@ func TestRankingCompleteBallotsAndTies(t *testing.T) {
 		t.Fatalf("S tie-breaker: %v", rows[11:14])
 	}
 }
+
+func TestInsertionComparison(t *testing.T) {
+	ids := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
+	if !checkComparison(ids, "i12", nil) || checkComparison(ids, "i12", ids) {
+		t.Fatal("unfinished insertion should only be accepted as a draft")
+	}
+	ties := "i" + strings.Repeat("3", 11)
+	if !checkComparison(ids, ties, ids) || checkComparison(ids, ties+"1", nil) {
+		t.Fatal("insertion ties should accept a complete ballot and reject extra answers")
+	}
+	// Taking the right card every time appends each new work after the placed works.
+	if !checkComparison(ids, "i"+strings.Repeat("2", 25), ids) {
+		t.Fatal("insertion should accept a fully compared ascending ballot")
+	}
+}
