@@ -243,9 +243,30 @@
   .bl-choice:active, .bl-select:enabled:active { transform: scale(.98); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .bl-compare { animation: bl-deal var(--motion-ui) var(--ease-out) backwards; }
+  .bl-side-enter { animation: bl-card-in 210ms var(--ease-out) backwards; }
   .bl-select[aria-pressed=true] .bl-check { animation: bl-deal var(--motion-enter) var(--ease-out) backwards; }
 }
+/* Keep both choices in place during the response, including on touch. */
+.bl-compare[data-answer] .bl-choice { transform: none; }
+.bl-compare[data-answer="1"] .bl-side:first-child .bl-choice,
+.bl-compare[data-answer="2"] .bl-side:nth-child(2) .bl-choice,
+.bl-compare[data-answer="3"] .bl-choice {
+  border-color: var(--accent);
+}
+.bl-compare[data-answer="1"] .bl-side:first-child .bl-choice-title,
+.bl-compare[data-answer="2"] .bl-side:nth-child(2) .bl-choice-title,
+.bl-compare[data-answer="3"] .bl-choice-title {
+  background: var(--accent-surface);
+  box-shadow: inset 0 -3px var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bl-compare[data-answer="1"] .bl-side:nth-child(2) .bl-choice,
+  .bl-compare[data-answer="2"] .bl-side:first-child .bl-choice {
+    animation: bl-card-away 145ms ease-in both;
+  }
+}
+@keyframes bl-card-in { from { opacity: .55; transform: translateY(6px); } }
+@keyframes bl-card-away { to { opacity: .62; } }
 @keyframes bl-deal { from { opacity: .45; transform: translateY(4px); } }
 @container (max-width: 42rem) {
   .bl-tabs { gap: var(--space-2); }
@@ -253,7 +274,8 @@
   .bl-tab span { font-size: var(--text-2xs); }
   .bl-grid { grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--space-4) var(--space-3); }
   .bl-choice-title { font-size: var(--text-sm); padding: var(--space-2); }
-  .bl-choice-title kbd, .bl-tier .bl-cover, .bl-step progress { display: none; }
+  .bl-choice-title kbd, .bl-tier .bl-cover { display: none; }
+  .bl-step progress { width: 4rem; }
   .bl-tier { grid-template-columns: 3rem repeat(3,minmax(0,1fr)); gap: .4rem; }
   .bl-tier .bl-title { padding-right: .2rem; font-size: var(--text-2xs); }
   .bl-dock { gap: var(--space-2); padding: var(--space-2); }

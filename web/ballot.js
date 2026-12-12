@@ -38,7 +38,6 @@
   function replay(ids, answers) {
     let at = 0;
     let pair;
-    const seen = new Set();
     function sort(items) {
       if (items.length < 2 || pair) return items.map(id => [id]);
       const mid = Math.floor(items.length / 2);
@@ -51,8 +50,6 @@
           break;
         }
         const answer = answers[at++];
-        seen.add(left[0][0]);
-        seen.add(right[0][0]);
         if (answer === "1") run.push(left.shift());
         else if (answer === "2") run.push(right.shift());
         else run.push(left.shift().concat(right.shift()));
@@ -60,7 +57,7 @@
       return run.concat(left, right);
     }
     const blocks = sort(ids);
-    return { blocks, pair, seen };
+    return { blocks, pair };
   }
 
   // Only ask the voter to split a tie if the block spans a tier boundary.
@@ -147,11 +144,17 @@
     const active = () => location.pathname === path;
     let data, draft, works, current, picks;
     let loading = false, saving = false, submitting = false, issue, dirty = false;
-    let timer, answerNow, undoNow;
+    let timer, answerNow, undoNow, questionTransition;
     let tabs, area, status, next, send;
     root.classList.add("bl");
 
+    function cancelQuestionTransition() {
+      clearTimeout(questionTransition);
+      questionTransition = null;
+    }
+
     async function load() {
+      cancelQuestionTransition();
       clearInterval(timer);
       answerNow = undoNow = null;
       if (loading || saving || submitting) return;
@@ -375,19 +378,21 @@
       return el("div", "bl-board", el("h3", "", letter(current) + " 组 · " + (provisional ? "暂定分档" : "我的分档")), list);
     }
 
-    function drawVoting() {
+    function drawVoting(previous = []) {
+      cancelQuestionTransition();
       clearInterval(timer);
       answerNow = undoNow = null;
       const i = current;
       const group = data.groups[i];
       const answers = draft.answers[i];
-      const { blocks, pair, seen } = replay(group.map(work => work.id), answers);
+      const { blocks, pair } = replay(group.map(work => work.id), answers);
       const undo = button("↶ 撤销上一步", () => undoNow?.());
       undo.disabled = !answers.length;
       undoNow = () => {
-        if (!answers.length || submitting) return;
+        const latest = draft.answers[i];
+        if (!latest.length || submitting || !active()) return;
         if (picks[i].length) picks[i].pop();
-        else draft.answers[i] = answers.slice(0, -1);
+        else draft.answers[i] = latest.slice(0, -1);
         draft.groups[i] = [];
         drawVoting();
         changed();
@@ -436,30 +441,53 @@
       }
 
       const compare = el("div", "bl-compare");
+      const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const pairKeys = pair.map(block => block.join(","));
+      const choices = [];
+      const counter = el("span", "", "10 秒");
       answerNow = answer => {
-        if (submitting || draft.answers[i] !== answers || current !== i || !active()) return;
+        if (submitting || !compare.isConnected || draft.answers[i] !== answers || current !== i || !active()) return;
+        clearInterval(timer);
+        answerNow = null;
         draft.answers[i] += answer;
         const result = replay(group.map(work => work.id), draft.answers[i]);
         if (!result.pair) {
           const split = distribute(result.blocks, []);
           if (!split.left) draft.groups[i] = split.ids;
         }
-        drawVoting();
         changed();
+        const focused = choices.indexOf(document.activeElement);
+        const advance = () => {
+          if (current !== i || !active()) return;
+          const restore = focused >= 0 && compare.contains(document.activeElement);
+          drawVoting(pairKeys);
+          if (restore) {
+            const target = area.querySelectorAll(".bl-choice")[focused] ||
+              area.querySelector(".bl-options button, .bl-row button");
+            target?.focus({ preventScroll: true });
+          }
+        };
+        if (!motion) return advance();
+        compare.dataset.answer = answer;
+        questionTransition = setTimeout(advance, 145);
       };
       pair.forEach((block, side) => {
         const work = works.get(block[0]);
         const key = String(side + 1);
-        const choose = button(cover(work, false), () => answerNow?.(key), "bl-choice");
+        const choose = button(cover(work, false), event => {
+          if (compare.isConnected && event.detail <= 1) answerNow?.(key);
+        }, "bl-choice");
+        choices.push(choose);
         choose.setAttribute("aria-label", "更喜欢《" + work.title + "》");
         choose.append(el("span", "bl-choice-title", el("strong", "", work.title), el("kbd", "", key)));
         const more = el("div", "bl-more", detail(work, "作品详情 ↗"));
         if (block.length > 1) {
           more.append(el("span", "", "并列"), ...block.slice(1).map(id => detail(works.get(id))));
         }
-        compare.append(el("div", "bl-side", choose, more));
+        const panel = el("div", "bl-side", choose, more);
+        if (previous[side] !== pairKeys[side]) panel.classList.add("bl-side-enter");
+        compare.append(panel);
       });
-      const counter = el("span", "", "10 秒");
       const timed = el("input");
       timed.type = "checkbox";
       timed.checked = draft.timed;
@@ -470,20 +498,21 @@
       });
       const step = el("div", "bl-step", el("span", "", "第 " + (answers.length + 1) + " 次 · 最多 33 次"),
         el("progress"));
+      step.lastChild.setAttribute("aria-label", "本组比较次数");
       step.lastChild.max = 33;
       step.lastChild.value = answers.length;
-      const tie = button("差不多", () => answerNow?.("3"), "button outline");
+      const tie = button("差不多", event => {
+        if (compare.isConnected && event.detail <= 1) answerNow?.("3");
+      }, "button outline");
       tie.append(el("kbd", "", "3"));
-      const preview = blocks.flat().map(id => seen.has(id) ? id : null);
       area.replaceChildren(el("div", "bl-row", step, el("label", "bl-clock", timed, counter, "超时选「差不多」")),
         el("h2", "bl-question", "你更喜欢哪一部？"), compare,
         el("div", "bl-options", undo, tie),
-        note("点击封面或按 1 / 2、← / → 选择。按 3 表示差不多，按退格键撤销。"),
-        shelf(preview, true));
+        note("点选封面，或按 1 / 2、← / →。按 3 选「差不多」，按退格键撤销。完成本组后可查看分档。"));
       if (draft.timed && active() && !issue) {
         let seconds = 10;
         timer = setInterval(() => {
-          if (document.hidden || document.querySelector("dialog[open]") || !active()) return;
+          if (document.hidden || document.querySelector("dialog:modal") || !active()) return;
           counter.textContent = --seconds + " 秒";
           if (!seconds) answerNow?.("3");
         }, 1000);
@@ -493,7 +522,7 @@
     if (voting) document.addEventListener("keydown", event => {
       if (!active() || event.repeat || event.defaultPrevented || event.altKey ||
           event.ctrlKey || event.metaKey || event.shiftKey || submitting ||
-          event.target.closest("input,textarea,select,[contenteditable=true]") || document.querySelector("dialog[open]")) return;
+          event.target.closest("input,textarea,select,[contenteditable=true]") || document.querySelector("dialog:modal")) return;
       const key = { "1":"1", "2":"2", "3":"3", ArrowLeft:"1", ArrowRight:"2" }[event.key];
       if (key && answerNow) {
         event.preventDefault();
@@ -505,8 +534,12 @@
     });
 
     function enter() {
+      cancelQuestionTransition();
       clearInterval(timer);
-      if (!active()) return;
+      if (!active()) {
+        answerNow = undoNow = null;
+        return;
+      }
       if (dirty || saving || submitting) {
         if (voting) drawVoting();
       } else load();
