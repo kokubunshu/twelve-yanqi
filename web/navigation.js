@@ -13,6 +13,7 @@
     for (const dialog of Array.from(activeView?.querySelectorAll("dialog:modal") || []).reverse()) {
       dialog.close();
     }
+    document.getElementById("work-details")?.close();
     if (activeView) activeView.hidden = true;
     activeView = view;
     activeView.hidden = false;

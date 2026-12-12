@@ -83,6 +83,15 @@ func (a *app) saveNominationChange(ctx context.Context, memberID, workID int64, 
 		return nominationDraft{}, 0, err
 	}
 	defer tx.Rollback()
+	var phase string
+	if err := tx.QueryRowContext(ctx, "SELECT phase FROM contest WHERE id=1").Scan(&phase); err != nil {
+		return nominationDraft{}, 0, err
+	}
+	if phase != "nomination" {
+		draft, err := readNominationDraft(ctx, tx, memberID)
+		draft.Message = "提名已截止，名单已冻结。"
+		return draft, http.StatusConflict, err
+	}
 	if add {
 		_, err = tx.ExecContext(ctx, `INSERT INTO nomination_draft_works (member_id, work_id)
 			SELECT ?, id FROM works WHERE id = ?

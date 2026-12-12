@@ -92,6 +92,15 @@ func (a *app) importCatalogWork(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, http.StatusForbidden, "请求来源无效。")
 		return
 	}
+	var phase string
+	if err := a.db.QueryRowContext(r.Context(), "SELECT phase FROM contest WHERE id=1").Scan(&phase); err != nil {
+		contestError(w, err)
+		return
+	}
+	if phase != "nomination" {
+		catalogError(w, 409, "提名已截止。")
+		return
+	}
 	input := struct {
 		Source   string `json:"source"`
 		SourceID string `json:"source_id"`
@@ -113,6 +122,10 @@ func (a *app) importCatalogWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	work.ID, err = a.saveCatalogWork(r.Context(), work, raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		catalogError(w, 409, "提名已截止。")
+		return
+	}
 	if err != nil {
 		slog.Error("catalog work save failed", "source", work.Source, "error", err)
 		catalogError(w, http.StatusServiceUnavailable, "暂时无法保存作品，请重试。")
@@ -125,7 +138,7 @@ func (a *app) saveCatalogWork(ctx context.Context, work catalogWork, raw json.Ra
 	var id int64
 	err := a.db.QueryRowContext(ctx, `INSERT INTO works
 		(source, source_id, title, original_title, cover_url, details_json, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT phase FROM contest WHERE id=1)='nomination'
 		ON CONFLICT(source, source_id) DO UPDATE SET
 			title = excluded.title, original_title = excluded.original_title,
 			cover_url = excluded.cover_url, details_json = excluded.details_json,

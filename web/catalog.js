@@ -211,6 +211,7 @@ function selectedCard(work) {
   const key = workKey(work);
   const remove = element("button", "button outline compact", "移除");
   remove.type = "button";
+  remove.hidden = nominationView.querySelector("#catalog").dataset.open === "false";
   remove.setAttribute("aria-label", "移除 " + work.title);
   const row = workCard(work, remove);
   if (!nominationView.hidden && selectionPanel.open) {

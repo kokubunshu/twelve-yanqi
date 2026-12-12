@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/motion.css">
   <link rel="stylesheet" href="/admin.css">
+  <link rel="stylesheet" href="/contest-admin.css">
+  <script src="/contest-admin.js" defer></script>
   <script src="/theme.js"></script>
   <script src="/motion.js" defer></script>
 </head>
@@ -38,7 +40,7 @@
     <header class="admin-heading">
       <a class="back-link" href="/dashboard"><span aria-hidden="true">←</span> 返回活动中控</a>
       <h1>管理后台</h1>
-      <p class="admin-note">当前展示的是提名草稿数据，尚未提交或冻结。投票阶段未开放，暂无票数。</p>
+      <p class="admin-note">在下方管理本届活动。提名明细保留原始记录，候选和票数按各阶段规则另行统计。</p>
     </header>
 
     <section class="admin-section" aria-labelledby="admin-stage-heading">
@@ -54,8 +56,10 @@
       </ul>
     </section>
 
+    <div id="contest-admin"><p role="status">正在读取活动状态…</p></div>
+
     <section class="admin-section" aria-labelledby="admin-totals-heading">
-      <h2 id="admin-totals-heading">概览</h2>
+      <h2 id="admin-totals-heading">原始提名概览</h2>
       <dl class="admin-totals">
         <div><dt>参与成员</dt><dd>{{.Data.Totals.Members}}</dd></div>
         <div><dt>被提名作品</dt><dd>{{.Data.Totals.Works}}</dd></div>

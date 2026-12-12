@@ -257,6 +257,7 @@ func newApp(cfg config, db *sql.DB) *app {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = io.WriteString(w, themeJS)
 	})
+	a.registerContest()
 	return a
 }
 
@@ -283,8 +284,14 @@ func (a *app) index(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
+	stages, phase, err := a.currentStages(r.Context())
+	if err != nil {
+		http.Error(w, "暂时无法读取活动。", http.StatusServiceUnavailable)
+		return
+	}
+	lead, entry, action := stageLead(phase)
 	var current eventStage
-	for _, stage := range eventStages {
+	for _, stage := range stages {
 		if stage.Path == r.URL.Path {
 			current = stage
 			break
@@ -297,15 +304,16 @@ func (a *app) index(w http.ResponseWriter, r *http.Request) {
 	}[r.URL.Query().Get("login")]
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = indexPage.Execute(w, struct {
-		SignedIn      bool
-		Name          string
-		Status        string
-		Path          string
-		Current       eventStage
-		Stages        []eventStage
-		Admin         bool
-		EmbeddedLogin bool
-	}{signedIn, m.Name, status, r.URL.Path, current, eventStages, signedIn && normalizeClubRole(m.ClubRole) != "", a.cfg.embeddedLogin})
+		SignedIn                   bool
+		Name                       string
+		Status                     string
+		Path                       string
+		Current                    eventStage
+		Stages                     []eventStage
+		Admin                      bool
+		EmbeddedLogin              bool
+		Phase, Lead, Entry, Action string
+	}{signedIn, m.Name, status, r.URL.Path, current, stages, signedIn && normalizeClubRole(m.ClubRole) != "", a.cfg.embeddedLogin, phase, lead, entry, action})
 }
 
 func (a *app) session(w http.ResponseWriter, r *http.Request) {

@@ -86,7 +86,7 @@ func openStore(ctx context.Context, path string) (*sql.DB, error) {
 			role TEXT NOT NULL,
 			checked_at INTEGER NOT NULL
 		);
-	`)
+	`+contestSchema)
 	if err != nil {
 		db.Close()
 		return nil, err

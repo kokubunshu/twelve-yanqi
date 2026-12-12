@@ -61,10 +61,10 @@ type adminTotals struct {
 }
 
 type adminData struct {
-	Stages  []eventStage    `json:"stages"`
-	Works   []adminWork     `json:"works"`
+	Stages  []eventStage     `json:"stages"`
+	Works   []adminWork      `json:"works"`
 	Members []adminMemberRow `json:"members"`
-	Totals  adminTotals     `json:"totals"`
+	Totals  adminTotals      `json:"totals"`
 }
 
 // adminMember 是管理页面与所有管理接口共用的入口校验：没有会话 401，
@@ -85,8 +85,12 @@ func (a *app) adminMember(w http.ResponseWriter, r *http.Request) (member, bool)
 }
 
 func (a *app) loadAdminData(ctx context.Context) (adminData, error) {
+	stages, _, err := a.currentStages(ctx)
+	if err != nil {
+		return adminData{}, err
+	}
 	data := adminData{
-		Stages:  eventStages,
+		Stages:  stages,
 		Works:   []adminWork{},
 		Members: []adminMemberRow{},
 	}
