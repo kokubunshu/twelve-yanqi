@@ -85,15 +85,16 @@ type contestState struct {
 }
 
 type adminAction struct {
-	Action   string `json:"action"`
-	Revision int    `json:"revision"`
-	Count    int    `json:"count"`
-	Min      int    `json:"min"`
-	Max      int    `json:"max"`
-	Left     int64  `json:"left"`
-	Right    int64  `json:"right"`
-	Title    string `json:"title"`
-	CoverID  int64  `json:"cover_id"`
+	Action   string  `json:"action"`
+	Revision int     `json:"revision"`
+	Count    int     `json:"count"`
+	Min      int     `json:"min"`
+	Max      int     `json:"max"`
+	Left     int64   `json:"left"`
+	Right    int64   `json:"right"`
+	IDs      []int64 `json:"ids"`
+	Title    string  `json:"title"`
+	CoverID  int64   `json:"cover_id"`
 }
 
 type contestProblem struct {
@@ -273,9 +274,10 @@ func (c *contestState) edit(ctx context.Context, tx *sql.Tx, cmd adminAction) er
 		return slices.IndexFunc(c.Candidates, func(item contestant) bool { return item.ID == id })
 	}
 	i, j := find(cmd.Left), find(cmd.Right)
-	if cmd.Action != "configure" && (i < 0 || (cmd.Action != "split" && (j < 0 || i == j))) {
+	if cmd.Action != "configure" && cmd.Action != "delete" && (i < 0 || (cmd.Action != "split" && (j < 0 || i == j))) {
 		return invalid("请选择有效的候选作品。")
 	}
+	removed := map[int64]bool{}
 	switch cmd.Action {
 	case "configure":
 		if (cmd.Count != 2 && cmd.Count != 4) || cmd.Min < 1 || cmd.Min > cmd.Max {
@@ -306,6 +308,27 @@ func (c *contestState) edit(ctx context.Context, tx *sql.Tx, cmd adminAction) er
 	case "ignore":
 		c.Ignored = append(c.Ignored, pairing{Left: cmd.Left, Right: cmd.Right})
 		return nil
+	case "delete":
+		if len(cmd.IDs) == 0 {
+			return invalid("请选择要删除的候选作品。")
+		}
+		workIDs := make([]int64, 0, len(cmd.IDs))
+		for _, id := range cmd.IDs {
+			idx := find(id)
+			if id <= 0 || removed[id] || idx < 0 {
+				return invalid("请选择有效的候选作品。")
+			}
+			removed[id] = true
+			for _, source := range c.Candidates[idx].Sources {
+				workIDs = append(workIDs, source.ID)
+			}
+		}
+		c.Candidates = slices.DeleteFunc(c.Candidates, func(item contestant) bool { return removed[item.ID] })
+		for _, workID := range workIDs {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM contest_nominees WHERE work_id=?", workID); err != nil {
+				return err
+			}
+		}
 	case "merge":
 		left := &c.Candidates[i]
 		left.Sources = append(left.Sources, c.Candidates[j].Sources...)
@@ -339,7 +362,8 @@ func (c *contestState) edit(ctx context.Context, tx *sql.Tx, cmd adminAction) er
 		return invalid("未知的操作。")
 	}
 	c.Ignored = slices.DeleteFunc(c.Ignored, func(p pairing) bool {
-		return p.Left == cmd.Left || p.Right == cmd.Left || p.Left == cmd.Right || p.Right == cmd.Right
+		return p.Left == cmd.Left || p.Right == cmd.Left || p.Left == cmd.Right || p.Right == cmd.Right ||
+			removed[p.Left] || removed[p.Right]
 	})
 	return c.reseed(ctx, tx)
 }

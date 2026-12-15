@@ -204,6 +204,101 @@ func TestContestAccessAndReview(t *testing.T) {
 	}
 }
 
+func TestContestReviewDeletesSelectedCandidates(t *testing.T) {
+	c := newContestTestClient(t, 5)
+	initial := c.admin("", nil)
+	if initial.Phase != "nomination" {
+		t.Fatal("new event must open with nominations")
+	}
+	if state := c.admin("freeze", nil); state.Phase != "review" || len(state.Candidates) != 53 {
+		t.Fatalf("unexpected frozen pool: phase=%s candidates=%d", state.Phase, len(state.Candidates))
+	}
+	state := c.admin("merge", map[string]any{
+		"left": c.works[0], "right": c.works[1], "title": "合并候选",
+	})
+	if len(state.Candidates) != 52 {
+		t.Fatalf("merge should leave 52 candidates, got %d", len(state.Candidates))
+	}
+	mergedID, uniqueID := c.works[0], c.works[2]
+	state = c.admin("ignore", map[string]any{"left": mergedID, "right": uniqueID})
+	if len(state.Ignored) != 1 {
+		t.Fatal("ignore was not recorded")
+	}
+
+	selected := []int64{mergedID, uniqueID}
+	beforeDelete := state
+	c.call("admin", "POST", contestAdminURL, map[string]any{"action": "delete", "ids": []int64{}, "revision": c.revision}, 400, nil)
+	c.call("admin", "POST", contestAdminURL, map[string]any{"action": "delete", "ids": []int64{mergedID, mergedID}, "revision": c.revision}, 400, nil)
+	c.call("admin", "POST", contestAdminURL, map[string]any{"action": "delete", "ids": []int64{999999}, "revision": c.revision}, 400, nil)
+	c.call("user0", "POST", contestAdminURL, map[string]any{"action": "delete", "ids": selected, "revision": c.revision}, 403, nil)
+	c.call("foreign:admin", "POST", contestAdminURL, map[string]any{"action": "delete", "ids": selected, "revision": c.revision}, 403, nil)
+	unchanged := c.admin("", nil)
+	if unchanged.Revision != beforeDelete.Revision || len(unchanged.Candidates) != len(beforeDelete.Candidates) {
+		t.Fatal("invalid delete request changed contest state")
+	}
+
+	state = c.admin("delete", map[string]any{"ids": selected})
+	if len(state.Candidates) != 50 {
+		t.Fatalf("expected 50 candidates after delete, got %d", len(state.Candidates))
+	}
+	if state.Phase != "review" || state.Eligible != 6 || state.Excluded != 1 {
+		t.Fatalf("delete changed review eligibility: phase=%s eligible=%d excluded=%d", state.Phase, state.Eligible, state.Excluded)
+	}
+	if len(state.Ignored) != 0 {
+		t.Fatalf("deleted candidate pairs remained ignored: %+v", state.Ignored)
+	}
+	if slices.ContainsFunc(state.Candidates, func(item contestant) bool { return slices.Contains(selected, item.ID) }) {
+		t.Fatal("deleted candidate remained in the pool")
+	}
+	lots := map[int]bool{}
+	for _, item := range state.Candidates {
+		if item.Lot < 1 || item.Lot > len(state.Candidates) || lots[item.Lot] {
+			t.Fatalf("candidate lots were not recalculated: %+v", item)
+		}
+		lots[item.Lot] = true
+	}
+	seen := map[int64]int{}
+	for _, group := range state.Groups {
+		for _, id := range group {
+			seen[id]++
+		}
+	}
+	if len(seen) != len(state.Candidates) || seen[c.works[1]] != 0 {
+		t.Fatalf("groups retained deleted source entries: %+v", seen)
+	}
+	for _, item := range state.Candidates {
+		if seen[item.ID] != 1 {
+			t.Fatalf("candidate %d appears %d times in groups", item.ID, seen[item.ID])
+		}
+	}
+	if persisted := c.admin("", nil); len(persisted.Candidates) != 50 {
+		t.Fatal("candidate deletion was not persisted")
+	}
+
+	var draft nominationDraft
+	c.call("first", "GET", "/api/nomination/draft", nil, 200, &draft)
+	if !slices.ContainsFunc(draft.Works, func(work catalogWork) bool { return work.ID == uniqueID }) {
+		t.Fatal("raw nomination draft was modified by candidate deletion")
+	}
+	var overview adminData
+	c.call("admin", "GET", "/api/admin/overview", nil, 200, &overview)
+	if !slices.ContainsFunc(overview.Works, func(work adminWork) bool { return work.ID == uniqueID }) {
+		t.Fatal("original nomination overview no longer shows the work")
+	}
+
+	state = c.admin("reopen", nil)
+	if state.Phase != "nomination" {
+		t.Fatal("failed to reopen nominations after deletion")
+	}
+	if state = c.admin("freeze", nil); len(state.Candidates) != 53 {
+		t.Fatalf("refreeze did not restore all original candidates: %d", len(state.Candidates))
+	}
+	state = c.admin("open_audition", nil)
+	c.call("admin", "POST", contestAdminURL, map[string]any{
+		"action": "delete", "ids": []int64{state.Candidates[0].ID}, "revision": c.revision,
+	}, 409, nil)
+}
+
 func TestContestHTTPBallotLifecycle(t *testing.T) {
 	for _, count := range []int{2, 4} {
 		t.Run(fmt.Sprintf("%d-groups", count), func(t *testing.T) {

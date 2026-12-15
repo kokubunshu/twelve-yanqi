@@ -7,7 +7,7 @@
   const endpoint = "/api/admin/contest";
   const steps = {
     nomination: ["提名中", "截止提名", "freeze", "按当前原始名单冻结提名。满 3 部的名单有效，截止后成员将不能修改提名。"],
-    review: ["候选整理中", "开放海选", "open_audition", "开放后将锁定候选、分组和选票规则，无法再合并或调整。"],
+    review: ["候选整理中", "开放海选", "open_audition", "开放后将锁定候选、分组和选票规则，无法再合并、删除或调整。"],
     audition: ["海选中", "截止海选", "close_audition", "停止接收海选选票，按各组最终票数确定 48 部晋级作品，并生成正式分组。"],
     qualified: ["海选已截止", "开放正式投票", "open_voting", "将公布 A–D 四组作品，成员可以开始比较。正式分组将锁定。"],
     voting: ["正式投票中", "截止正式投票", "close_voting", "停止接收正式选票，冻结最终得分。核对完排名后可单独发布。"],
@@ -321,7 +321,41 @@
     search.placeholder = "搜索标题、原名或来源编号";
     search.setAttribute("aria-label", "筛选候选名单");
     search.value = query;
-    const picker = pairPicker("合并所选", "手动合并时请选择两部作品。", merge);
+    const picked = new Map();
+    const entries = [];
+    const pickerHint = "勾选 1 部或多部可删除；选择两部可手动合并。";
+    const summary = note(pickerHint);
+    const mergeButton = button("合并所选", () => merge(...picked.values()));
+    const deleteButton = button("删除所选", () => deleteSelected([...picked.values()]));
+    deleteButton.classList.add("ca-danger");
+    const clearButton = button("清空选择", () => { picked.clear(); updatePicker(); });
+    const dock = el("div", "ca-dock", summary, line(clearButton, deleteButton, mergeButton));
+    function updatePicker() {
+      const selected = [...picked.values()];
+      summary.textContent = selected.length
+        ? `已选 ${selected.length} 部：` + selected.map(work => `《${work.title}》`).join("、")
+        : pickerHint;
+      mergeButton.disabled = selected.length !== 2;
+      deleteButton.disabled = selected.length === 0;
+      clearButton.disabled = selected.length === 0;
+      for (const { input, work } of entries) input.checked = picked.has(work.id);
+    }
+    const picker = {
+      dock,
+      checkbox(work) {
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.setAttribute("aria-label", "选择《" + work.title + "》");
+        input.addEventListener("change", () => {
+          if (input.checked) picked.set(work.id, work);
+          else picked.delete(work.id);
+          updatePicker();
+        });
+        entries.push({ input, work });
+        return input;
+      },
+    };
+    updatePicker();
     const list = el("div", "ca-pair ca-list");
     const count = badge("");
     const empty = note("没有匹配的作品。");
@@ -352,6 +386,19 @@
     search.addEventListener("input", filter);
     filter();
     panel.append(el("div", "ca-between", line(heading("候选名单"), count), search), list, empty, picker.dock);
+  }
+
+  function deleteSelected(selected) {
+    if (!selected.length) return;
+    const list = el("ul", "ca-delete-list");
+    for (const work of selected) {
+      list.append(el("li", "", el("strong", "", work.title),
+        el("small", "", sources(work).map(sourceLabel).join(" / ") + " · " + work.nominations + " 人提名")));
+    }
+    confirmAction("删除所选候选",
+      `将从本届候选名单中删除以下 ${selected.length} 部作品，并按剩余候选重新计算签号和分组。已有手动互换会重置；原始提名记录保留。`,
+      () => request({ action: "delete", ids: selected.map(work => work.id) },
+        `已删除 ${selected.length} 部候选，并更新分组。`), list);
   }
 
   function rulesPanel(panel, advance) {
