@@ -21,6 +21,7 @@ func (a *app) registerContest() {
 	}
 	a.mux.HandleFunc("GET /api/admin/contest", a.contestAdmin)
 	a.mux.HandleFunc("POST /api/admin/contest", a.contestAdmin)
+	a.mux.HandleFunc("GET /api/admin/contest/ballots", a.contestBallots)
 	a.mux.HandleFunc("GET /api/admin/contest.csv", a.exportContest)
 	a.mux.HandleFunc("GET /api/results.csv", a.exportContest)
 	for _, stage := range []string{"audition", "voting"} {

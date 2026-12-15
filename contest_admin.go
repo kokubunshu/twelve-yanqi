@@ -240,6 +240,30 @@ func (a *app) exportContest(w http.ResponseWriter, r *http.Request) {
 				records = append(records, []string{string(rune('A' + i)), n(s.Rank), item.Title, n(s.Votes), n(item.Nominations), n(item.Lot), pass, strconv.FormatInt(item.ID, 10), c.Seed, strings.Join(refs, " / ")})
 			}
 		}
+	case "audition_voters":
+		report, reportErr := readVoterReport(ctx, a.db, c.Phase)
+		if reportErr != nil {
+			contestError(w, reportErr)
+			return
+		}
+		header := []string{"成员", "有效提名成员", "状态", "提交时间", "有未提交改动"}
+		for i := 0; i < c.Count; i++ {
+			header = append(header, string(rune('A'+i))+"组选择")
+		}
+		records = append(records, header)
+		works := c.works()
+		for _, voter := range report.Voters {
+			effective := voter.Submitted
+			if effective == nil {
+				effective = voter.Draft
+			}
+			row := []string{voter.Name, yesNo(voter.Eligible), voterStatusName(voter.Status),
+				formatBallotTime(voter.SubmittedAt), yesNo(voter.Modified)}
+			for i := 0; i < c.Count; i++ {
+				row = append(row, ballotGroupTitles(effective, i, works))
+			}
+			records = append(records, row)
+		}
 	case "voting":
 		if len(c.Results) == 0 {
 			catalogError(w, 409, "尚无投票结果。")
@@ -258,7 +282,7 @@ func (a *app) exportContest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="yanqi-`+kind+`.csv"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="yanqi-`+strings.ReplaceAll(kind, "_", "-")+`.csv"`)
 	if _, err = w.Write([]byte("\ufeff")); err != nil {
 		return
 	}

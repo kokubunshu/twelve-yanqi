@@ -36,94 +36,111 @@
     </div>
   </header>
 
-  <main class="admin-main">
+  <main class="admin-main admin-console-page">
     <header class="admin-heading">
-      <a class="back-link" href="/dashboard"><span aria-hidden="true">←</span> 返回活动中控</a>
-      <h1>管理后台</h1>
-      <p class="admin-note">在下方管理本届活动。提名明细保留原始记录，候选和票数按各阶段规则另行统计。</p>
+      <div class="admin-heading-copy">
+        <a class="back-link" href="/dashboard"><span aria-hidden="true">←</span> 返回活动中控</a>
+        <h1>管理后台</h1>
+        <p class="admin-note">按阶段管理活动、核对名单并观察成员投票。候选与票数按规则另行统计，原始提名记录单独归档。</p>
+      </div>
+      <ol class="admin-stage-track" aria-label="活动阶段">
+        {{range .Data.Stages}}
+        <li class="admin-stage-step{{if .Open}} is-current{{end}}" title="{{.Description}}">
+          <div class="admin-stage-step-head">
+            <strong>{{.Name}}</strong>
+            <span class="stage-state{{if .Open}} active{{end}}">{{.State}}</span>
+          </div>
+          <p>{{.Description}}</p>
+        </li>
+        {{end}}
+      </ol>
     </header>
 
-    <section class="admin-section" aria-labelledby="admin-stage-heading">
-      <h2 id="admin-stage-heading">活动阶段</h2>
-      <ul class="admin-stages">
-        {{range .Data.Stages}}
-        <li>
-          <span class="stage-state{{if .Open}} active{{end}}">{{.State}}</span>
-          <strong>{{.Name}}</strong>
-          <span class="admin-stage-note">{{.Description}}</span>
-        </li>
-        {{end}}
-      </ul>
-    </section>
+    <div id="contest-admin" class="admin-console"><p class="admin-empty" role="status">正在读取活动状态…</p></div>
 
-    <div id="contest-admin"><p role="status">正在读取活动状态…</p></div>
-
-    <section class="admin-section" aria-labelledby="admin-totals-heading">
-      <h2 id="admin-totals-heading">原始提名概览</h2>
-      <dl class="admin-totals">
-        <div><dt>参与成员</dt><dd>{{.Data.Totals.Members}}</dd></div>
-        <div><dt>被提名作品</dt><dd>{{.Data.Totals.Works}}</dd></div>
-        <div><dt>提名条目</dt><dd>{{.Data.Totals.Nominations}}</dd></div>
-      </dl>
-    </section>
-
-    <section class="admin-section" aria-labelledby="admin-works-heading">
-      <div class="admin-section-head">
-        <h2 id="admin-works-heading">提名作品</h2>
-        <a class="button outline compact" href="/api/admin/export.csv?kind=works" download>导出 CSV</a>
-      </div>
-      {{if .Data.Works}}
-      <ul class="admin-posters">
-        {{range .Data.Works}}
-        <li class="admin-poster{{if not .CoverURL}} is-blank{{end}}">
-          {{if .CoverURL}}<img class="admin-poster-art" src="{{.CoverURL}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
-          <span class="admin-poster-shade" aria-hidden="true"></span>
-          <span class="admin-poster-count"><strong>{{.Nominations}}</strong> 人提名</span>
-          <span class="admin-poster-copy">
-            <span class="admin-poster-source"><i aria-hidden="true"></i>{{if eq .Source "bangumi"}}Bangumi{{else}}VNDB{{end}} · {{.SourceID}}</span>
-            <span class="admin-poster-title">{{.Title}}</span>
-          </span>
-          <a class="admin-poster-link" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer" aria-label="打开《{{.Title}}》的来源页面"></a>
-        </li>
-        {{end}}
-      </ul>
-      {{else}}
-      <p class="admin-empty">还没有任何提名。</p>
-      {{end}}
-    </section>
-
-    <section class="admin-section" aria-labelledby="admin-members-heading">
-      <div class="admin-section-head">
-        <h2 id="admin-members-heading">提名成员</h2>
-        <a class="button outline compact" href="/api/admin/export.csv?kind=members" download>导出 CSV</a>
-      </div>
-      {{if .Data.Members}}
-      <ul class="admin-members">
-        {{range .Data.Members}}
-        <li class="admin-member">
-          <div class="admin-member-head">
-            <span class="admin-member-name">{{.Name}}</span>
-            <span class="admin-member-count"><strong>{{.Count}}</strong> 部</span>
+    <div id="admin-archive-host" hidden>
+      <div id="admin-archive" class="admin-archive">
+        <div class="admin-archive-head">
+          <div>
+            <span class="ca-eyebrow">数据查询</span>
+            <h2>提名档案</h2>
+            <p class="admin-note">保留原始提名明细，可按作品、来源、提名人或成员查询；候选与投票统计不受这里的筛选影响。</p>
           </div>
-          {{if .Works}}
-          <ul class="admin-member-works">
-            {{range .Works}}
-            <li class="admin-thumb{{if not .CoverURL}} is-blank{{end}}" title="{{.Title}}">
-              {{if .CoverURL}}<img src="{{.CoverURL}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
-              <span class="admin-thumb-title">{{.Title}}</span>
-            </li>
-            {{end}}
-          </ul>
+          <dl class="admin-totals admin-totals-compact">
+            <div><dt>参与成员</dt><dd>{{.Data.Totals.Members}}</dd></div>
+            <div><dt>被提名作品</dt><dd>{{.Data.Totals.Works}}</dd></div>
+            <div><dt>提名条目</dt><dd>{{.Data.Totals.Nominations}}</dd></div>
+          </dl>
+        </div>
+        <div class="admin-archive-toolbar">
+          <div class="ca-filter-tabs" role="group" aria-label="档案类型">
+            <button type="button" class="ca-filter-button" data-archive-tab="works" aria-pressed="true">提名作品 <span>{{len .Data.Works}}</span></button>
+            <button type="button" class="ca-filter-button" data-archive-tab="members" aria-pressed="false">提名成员 <span>{{len .Data.Members}}</span></button>
+          </div>
+          <div class="admin-archive-tools">
+            <input type="search" id="archive-search" placeholder="搜索作品、原名、来源或提名人" aria-label="搜索提名档案" autocomplete="off">
+            <a class="button compact outline" id="archive-export" href="/api/admin/export.csv?kind=works" download>导出提名作品 CSV</a>
+          </div>
+        </div>
+        <section class="admin-archive-pane" id="archive-works-pane" aria-label="提名作品档案">
+          {{if .Data.Works}}
+          <div class="admin-table-wrap">
+            <table class="admin-table admin-archive-table">
+              <thead>
+                <tr><th scope="col">作品</th><th scope="col">来源</th><th scope="col">提名</th><th scope="col">提名人</th></tr>
+              </thead>
+              <tbody id="archive-works-body">
+                {{range .Data.Works}}
+                <tr data-search="{{.Title}} {{.OriginalTitle}} {{.Source}} {{.SourceID}} {{range .Members}}{{.}} {{end}}">
+                  <td>
+                    <div class="admin-record-title">
+                      {{if .CoverURL}}<img src="{{.CoverURL}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
+                      <div><strong>{{.Title}}</strong>{{if .OriginalTitle}}<small>{{.OriginalTitle}}</small>{{end}}</div>
+                    </div>
+                  </td>
+                  <td>
+                    <span class="admin-source-badge">{{if eq .Source "bangumi"}}Bangumi{{else}}VNDB{{end}} · {{.SourceID}}</span>
+                    <a class="admin-record-link" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">来源页 ↗</a>
+                  </td>
+                  <td><strong class="admin-num">{{.Nominations}}</strong> 人</td>
+                  <td class="admin-nominators">{{range .Members}}<span>{{.}}</span>{{end}}</td>
+                </tr>
+                {{end}}
+              </tbody>
+            </table>
+          </div>
+          <p class="admin-empty" id="archive-works-empty" hidden>没有匹配的提名作品。</p>
+          <div class="admin-pager" id="archive-works-pager"></div>
           {{else}}
-          <p class="admin-member-empty">还没有提名作品</p>
+          <p class="admin-empty">还没有任何提名。</p>
           {{end}}
-        </li>
-        {{end}}
-      </ul>
-      {{else}}
-      <p class="admin-empty">还没有成员登录过。</p>
-      {{end}}
-    </section>
+        </section>
+        <section class="admin-archive-pane" id="archive-members-pane" aria-label="提名成员档案" hidden>
+          {{if .Data.Members}}
+          <div class="admin-table-wrap">
+            <table class="admin-table admin-archive-table">
+              <thead>
+                <tr><th scope="col">成员</th><th scope="col">提名数</th><th scope="col">提名作品</th></tr>
+              </thead>
+              <tbody id="archive-members-body">
+                {{range .Data.Members}}
+                <tr data-search="{{.Name}} {{range .Works}}{{.Title}} {{end}}">
+                  <td><strong>{{.Name}}</strong></td>
+                  <td><strong class="admin-num">{{.Count}}</strong> 部</td>
+                  <td>{{if .Works}}<div class="admin-title-pills">{{range .Works}}<span title="{{.Title}}">{{.Title}}</span>{{end}}</div>{{else}}<span class="admin-muted">还没有提名作品</span>{{end}}</td>
+                </tr>
+                {{end}}
+              </tbody>
+            </table>
+          </div>
+          <p class="admin-empty" id="archive-members-empty" hidden>没有匹配的提名成员。</p>
+          <div class="admin-pager" id="archive-members-pager"></div>
+          {{else}}
+          <p class="admin-empty">还没有成员登录过。</p>
+          {{end}}
+        </section>
+      </div>
+    </div>
   </main>
 
   <footer class="site-footer"><span>十二盐器</span><span>盐城工学院视觉小说同好会</span></footer>

@@ -150,7 +150,7 @@ func (c *contestTestClient) csv(user, path string, count int) string {
 
 func TestContestAccessAndReview(t *testing.T) {
 	c := newContestTestClient(t, 4)
-	for _, path := range []string{contestAdminURL, contestAdminURL + ".csv?kind=audition", "/api/audition", "/api/voting"} {
+	for _, path := range []string{contestAdminURL, contestAdminURL + "/ballots", contestAdminURL + ".csv?kind=audition", "/api/audition", "/api/voting"} {
 		c.call("", "GET", path, nil, 401, nil)
 		if strings.HasPrefix(path, "/api/admin") {
 			c.call("first", "GET", path, nil, 403, nil)
@@ -396,6 +396,111 @@ func TestContestHTTPBallotLifecycle(t *testing.T) {
 			c.call("admin", "POST", contestAdminURL, map[string]any{"action": "close_voting", "revision": c.revision}, 0, nil)
 			c.checkFinalVote(state.FinalGroups)
 		})
+	}
+}
+
+func TestContestAdminVoterReport(t *testing.T) {
+	c := newContestTestClient(t, 5)
+	c.admin("", nil)
+	if state := c.admin("freeze", nil); state.Phase != "review" || len(state.Candidates) != 53 {
+		t.Fatalf("unexpected review state: phase=%s candidates=%d", state.Phase, len(state.Candidates))
+	}
+	if state := c.admin("open_audition", nil); state.Phase != "audition" {
+		t.Fatalf("audition did not open: %s", state.Phase)
+	}
+	var shape ballotView
+	c.call("first", "GET", "/api/audition", nil, 200, &shape)
+	if len(shape.Groups) != 2 {
+		t.Fatalf("expected 2 groups, got %d", len(shape.Groups))
+	}
+	choices := make([][]int64, 2)
+	for g, group := range shape.Groups {
+		for _, work := range group[:9] {
+			choices[g] = append(choices[g], work.ID)
+		}
+	}
+	// Include the formula-looking title so the member CSV exercises escaping too.
+	for g, group := range shape.Groups {
+		for _, work := range group {
+			if work.ID == c.works[2] && !slices.Contains(choices[g], work.ID) {
+				choices[g][len(choices[g])-1] = work.ID
+			}
+		}
+	}
+	var saved struct{ Revision int }
+	c.call("first", "POST", "/api/audition/submit", map[string]any{
+		"revision": shape.Revision, "groups": choices,
+	}, 200, &saved)
+
+	modified := make([][]int64, 2)
+	for g := range choices {
+		modified[g] = slices.Clone(choices[g])
+	}
+	for g, group := range shape.Groups {
+		chosen := map[int64]bool{}
+		for _, id := range modified[g] {
+			chosen[id] = true
+		}
+		for _, work := range group {
+			if !chosen[work.ID] {
+				modified[g][len(modified[g])-1] = work.ID
+				break
+			}
+		}
+	}
+	c.call("first", "PUT", "/api/audition/draft", map[string]any{
+		"revision": saved.Revision, "groups": modified,
+	}, 200, &saved)
+
+	var draftShape ballotView
+	c.call("user0", "GET", "/api/audition", nil, 200, &draftShape)
+	c.call("user0", "PUT", "/api/audition/draft", map[string]any{
+		"revision": draftShape.Revision,
+		"groups":   [][]int64{{draftShape.Groups[0][0].ID, draftShape.Groups[0][1].ID}, {}},
+	}, 200, nil)
+
+	state := c.admin("", nil)
+	if state.AuditionBallots != 1 {
+		t.Fatalf("drafts must not count as effective ballots: %d", state.AuditionBallots)
+	}
+	var report voterReport
+	c.call("admin", "GET", contestAdminURL+"/ballots", nil, 200, &report)
+	if report.Phase != "audition" || report.Stage != "audition" || report.TotalMembers != 7 ||
+		report.EligibleMembers != 6 || report.Submitted != 1 || report.Draft != 1 ||
+		report.NotStarted != 5 || report.Modified != 1 || len(report.Voters) != 7 {
+		t.Fatalf("unexpected voter totals: %+v", report)
+	}
+	byName := map[string]memberBallot{}
+	for _, voter := range report.Voters {
+		byName[voter.Name] = voter
+	}
+	first := byName["first"]
+	if first.Status != "submitted" || !first.Eligible || !first.Modified || first.Submitted == nil ||
+		first.Draft == nil || first.SubmittedAt <= 0 || first.Revision != 2 {
+		t.Fatalf("unexpected submitted member report: %+v", first)
+	}
+	if !slices.Equal(first.Submitted.Groups[0], choices[0]) || !slices.Equal(first.Submitted.Groups[1], choices[1]) {
+		t.Fatal("effective submitted ballot was overwritten by later draft")
+	}
+	if slices.Equal(first.Draft.Groups[0], choices[0]) && slices.Equal(first.Draft.Groups[1], choices[1]) {
+		t.Fatal("modified draft matches the submitted ballot")
+	}
+	user0 := byName["user0"]
+	if user0.Status != "draft" || !user0.Eligible || user0.Submitted != nil || user0.Draft == nil ||
+		user0.Modified || user0.SubmittedAt != 0 {
+		t.Fatalf("unexpected draft member report: %+v", user0)
+	}
+	if user1 := byName["user1"]; user1.Status != "none" || !user1.Eligible || user1.Draft != nil || user1.Submitted != nil {
+		t.Fatalf("unexpected not-started member report: %+v", user1)
+	}
+	if admin := byName["admin"]; admin.Status != "none" || admin.Eligible {
+		t.Fatalf("unexpected admin member report: %+v", admin)
+	}
+
+	csvBody := c.csv("admin", contestAdminURL+".csv?kind=audition_voters", 7)
+	if !strings.Contains(csvBody, "成员,有效提名成员,状态,提交时间,有未提交改动,A组选择,B组选择") ||
+		!strings.Contains(csvBody, "first,是,已提交") || !strings.Contains(csvBody, "'=7+7") {
+		t.Fatalf("unexpected voter CSV: %.500s", csvBody)
 	}
 }
 
