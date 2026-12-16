@@ -22,6 +22,7 @@
   let data, candidates, byID, section, busy = false;
   let matchIndex = 0, query = "";
   let voters = null, votersLoading = false, votersError = "";
+  let awardsData = null, awardsContestData = null, awardsLoading = false, awardsError = "", awardsCategory = "script";
   let voterFilter = "all", voterQuery = "", voterEligibleOnly = false, voterSort = "status", voterPage = 1;
   const VOTER_PAGE_SIZE = 12;
   const archive = document.getElementById("admin-archive");
@@ -142,12 +143,12 @@
   }
 
   function tabsFor(phase) {
-    if (phase === "nomination") return ["archive"];
-    if (phase === "review") return ["review", "audition", "archive"];
+    if (phase === "nomination") return ["archive", "awards"];
+    if (phase === "review") return ["review", "audition", "awards", "archive"];
     const tabs = ["voters", "audition"];
     if (phase !== "audition" && data.final_groups?.length) tabs.push("voting");
     if (["voting", "closed", "published"].includes(phase)) tabs.push("results");
-    tabs.push("archive");
+    tabs.push("awards", "archive");
     return tabs;
   }
 
@@ -169,6 +170,7 @@
     if (id === "audition") return phase === "review" ? "海选规则" : phase === "audition" ? "票数统计" : "海选名单";
     if (id === "voting") return "正式分组";
     if (id === "results") return ({ voting: "实时排名", closed: "总榜预览", published: "最终排名" }[phase] || "结果管理");
+    if (id === "awards") return "单项奖统计";
     return "提名档案";
   }
 
@@ -241,6 +243,7 @@
         if (id === "review") tab.append(el("span", "ca-nav-count", String(candidates.length)));
         if (id === "voters" && voters) tab.append(el("span", "ca-nav-count", `${voters.submitted}/${voters.total_members}`));
         if (id === "audition" && phase === "audition") tab.append(el("span", "ca-nav-count", String(data.audition_ballots || 0)));
+        if (id === "awards" && awardsData?.totals) tab.append(el("span", "ca-nav-count", String(awardsData.totals.entries || 0)));
         tab.addEventListener("click", () => {
           if (section === id) return;
           section = id;
@@ -266,6 +269,7 @@
     } else if (section === "voters") votersPanel(panel);
     else if (section === "voting") finalGroupsPanel(panel);
     else if (section === "results") resultsPanel(panel);
+    else if (section === "awards") awardsPanel(panel);
     else if (section === "archive") archivePanel(panel);
   }
 
@@ -1022,6 +1026,359 @@
         note("每组 12 部，从各海选组按组内名次轮转分配。每人完成四组后提交，每组 S、A、B、C 各 3 部。"))),
       groupGrid(data.final_groups || [], id => el("div", "ca-row", cover(byID.get(id)),
         el("span", "", byID.get(id).title, el("small", "admin-sub", origins.get(id))))));
+  }
+
+  function awardsPanel(panel) {
+    const categories = awardsData?.categories || [
+      { key: "script", label: "最佳剧本" },
+      { key: "music", label: "最佳音乐" },
+      { key: "art", label: "最佳原画" },
+      { key: "character", label: "最佳角色" },
+      { key: "practical", label: "年度最佳实用", spoiler: "（涩涩奖）" },
+    ];
+    const AWARDS_STEPS = {
+      nomination: ["提名中", "截止提名并整理", "freeze", "按当前各单项原始提名聚合生成候选名单。截止后成员将无法修改单项奖提名。"],
+      review: ["候选整理中", "开放单项奖海选", "open_audition", "开放海选后将锁定单项候选列表，成员可按单项选出晋级决赛名单。"],
+      audition: ["海选中", "截止单项奖海选", "close_audition", "停止接收单项奖海选选票，按票数截取各单项晋级决赛名单。"],
+      qualified: ["海选已截止", "开放正式投票", "open_voting", "各单项入围名单已确定，成员可进行两两对比排序投票。"],
+      voting: ["正式投票中", "截止正式投票", "close_voting", "停止接收单项奖正式选票，冻结最终积分排名。"],
+      closed: ["结果待公布", "公布单项奖结果", "publish", "将向全站成员公布年度单项奖最终榜单与得分。"],
+      published: ["结果已公布"],
+    };
+
+    const refreshBtn = button(awardsLoading ? "刷新中…" : "刷新单项奖", async () => {
+      if (awardsLoading) return;
+      await loadAwards();
+      render();
+    });
+    refreshBtn.disabled = awardsLoading;
+
+    const ac = awardsContestData;
+    const acPhase = ac?.phase || awardsData?.phase || "nomination";
+    const [acStateLabel, acActionLabel, acActionKey, acActionDesc] = AWARDS_STEPS[acPhase] || AWARDS_STEPS.nomination;
+
+    const actionBar = el("div", "ca-line");
+    actionBar.append(refreshBtn);
+    if (acPhase === "review") {
+      actionBar.append(button("重新开放提名", () => confirmAction("重新开放单项奖提名",
+        "将清除当前聚合的候选整理，保留成员原始单项奖提名。",
+        () => sendAwardsAction({ action: "reopen" }, "已重新开放单项奖提名。"))));
+    }
+    if (acActionKey && ac) {
+      actionBar.append(button(acActionLabel, () => confirmAction(acActionLabel, acActionDesc,
+        () => sendAwardsAction({ action: acActionKey }, "单项奖阶段已更新。")), true));
+    }
+    if (acPhase === "nomination") {
+      const csvAll = el("a", "button compact outline", "导出提名 CSV");
+      csvAll.href = "/api/admin/awards.csv?category=all";
+      csvAll.download = "";
+      actionBar.append(csvAll);
+    } else if (acPhase === "audition" || acPhase === "qualified") {
+      const csvAud = el("a", "button compact outline", "导出海选 CSV");
+      csvAud.href = "/api/admin/awards/contest.csv?kind=audition";
+      csvAud.download = "";
+      actionBar.append(csvAud);
+    } else if (["voting", "closed", "published"].includes(acPhase)) {
+      const csvVote = el("a", "button compact outline", "导出决赛 CSV");
+      csvVote.href = "/api/admin/awards/contest.csv?kind=voting";
+      csvVote.download = "";
+      actionBar.append(csvVote);
+    }
+
+    panel.append(el("div", "ca-panel-head",
+      el("div", "ca-panel-copy", el("span", "ca-eyebrow", "特别单元 · 三阶段流程"),
+        heading(`年度单项奖管理 · ${acStateLabel}`),
+        note(awardsData
+          ? `原始提名 ${awardsData.totals.members} 人 / ${awardsData.totals.entries} 条` +
+            (ac ? ` · 海选有效票 ${ac.audition_ballots || 0} 张 · 正式票 ${ac.voting_ballots || 0} 张` : "")
+          : "管理五个年度单项奖的提名、海选与对比投票阶段。")),
+      actionBar));
+
+    if (!awardsData && !awardsLoading && !awardsError) {
+      loadAwards().then(() => render());
+    }
+    if (awardsError) panel.append(el("p", "ca-status ca-error", awardsError));
+    if (awardsLoading && !awardsData) {
+      panel.append(el("p", "admin-empty", "正在读取单项奖数据…"));
+      return;
+    }
+    if (!awardsData) return;
+
+    if (acPhase === "review" && ac) {
+      const maxSel = document.createElement("select");
+      for (const n of [1, 2, 3, 4, 5]) {
+        const opt = new Option(`海选每项最多选 ${n} 个`, String(n), false, ac.audition_max === n);
+        maxSel.append(opt);
+      }
+      const finSel = document.createElement("select");
+      for (const n of [3, 4, 5, 6, 8, 10, 12]) {
+        const opt = new Option(`每项取前 ${n} 名进决赛`, String(n), false, ac.finalist_limit === n);
+        finSel.append(opt);
+      }
+      const saveCfg = button("保存规则", () => sendAwardsAction({
+        action: "configure",
+        audition_max: Number(maxSel.value),
+        finalist_limit: Number(finSel.value),
+      }, "已保存单项奖海选与晋级规则。"));
+      panel.append(el("div", "ca-awards-rules", maxSel, finSel, saveCfg));
+    }
+
+    const tabs = el("div", "ca-filter-tabs");
+    tabs.setAttribute("role", "group");
+    tabs.setAttribute("aria-label", "单项奖分类");
+    for (const cat of categories) {
+      const count = acPhase === "nomination"
+        ? (awardsData.rankings?.[cat.key]?.length || 0)
+        : (ac?.candidates?.[cat.key]?.length || 0);
+      const tab = el("button", "ca-filter-button", cat.label);
+      tab.type = "button";
+      tab.setAttribute("aria-pressed", String(awardsCategory === cat.key));
+      if (cat.spoiler) tab.append(el("span", "ca-awards-spoiler", cat.spoiler));
+      tab.append(el("span", "", String(count)));
+      tab.addEventListener("click", () => {
+        if (awardsCategory === cat.key) return;
+        awardsCategory = cat.key;
+        render();
+      });
+      tabs.append(tab);
+    }
+    panel.append(tabs);
+
+    const activeMeta = categories.find(c => c.key === awardsCategory) || categories[0];
+
+    if (acPhase === "review" && ac) {
+      const cands = ac.candidates?.[awardsCategory] || [];
+      if (!cands.length) {
+        panel.append(el("p", "admin-empty", "该单项暂时没有候选条目。"));
+        return;
+      }
+      let pickA = null;
+      const mergeHint = note("勾选两条重复候选可合并（如不同译名角色或跨库同作）。");
+      const mergeBtn = button("合并选中两条", () => {
+        if (!pickA || !pickB) return;
+        confirmAction("确认合并候选", `将「${pickB.character_name || pickB.work.title}」并入「${pickA.character_name || pickA.work.title}」。`,
+          () => sendAwardsAction({ action: "merge", category: awardsCategory, left: pickA.id, right: pickB.id }, "已合并候选。"));
+      });
+      mergeBtn.disabled = true;
+      let pickB = null;
+      const list = el("div", "ca-stack");
+      for (const cand of cands) {
+        const w = cand.work || {};
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.addEventListener("change", () => {
+          const checked = [...list.querySelectorAll('input[type="checkbox"]:checked')].map(el => Number(el.value));
+          pickA = cands.find(x => x.id === checked[0]) || null;
+          pickB = cands.find(x => x.id === checked[1]) || null;
+          mergeBtn.disabled = checked.length !== 2;
+        });
+        cb.value = String(cand.id);
+        const delBtn = button("移除", () => confirmAction("确认移除候选", `确定移除「${cand.character_name || w.title}」？`,
+          () => sendAwardsAction({ action: "remove", category: awardsCategory, left: cand.id }, "已移除候选。")));
+        list.append(el("div", "ca-row ca-select",
+          cb,
+          cover(w),
+          el("span", "", cand.character_name ? `${cand.character_name}（${w.title}）` : w.title,
+            el("small", "admin-sub", `${cand.nominations} 人提名 · 签号 ${cand.lot} · ${(cand.members || []).join("、")}`)),
+          delBtn));
+      }
+      panel.append(el("div", "ca-between", mergeHint, mergeBtn), list);
+      return;
+    }
+
+    if ((acPhase === "audition" || acPhase === "qualified") && ac) {
+      const standings = ac.standings?.[awardsCategory] || [];
+      const byID = new Map((ac.candidates?.[awardsCategory] || []).map(c => [c.id, c]));
+      if (!standings.length) {
+        panel.append(el("p", "admin-empty", "该单项暂无海选排行数据。"));
+        return;
+      }
+      const table = el("table", "admin-table");
+      const head = el("tr", "", ...["名次", "候选", "来源", "海选票数", "状态"].map(h => {
+        const th = el("th", "", h);
+        th.scope = "col";
+        return th;
+      }));
+      const tbody = el("tbody", "");
+      for (const st of standings) {
+        const cand = byID.get(st.id) || {};
+        const w = cand.work || {};
+        const titleWrap = el("div", "admin-record-title");
+        if (w.cover_url) titleWrap.append(cover(w));
+        const meta = el("div", "");
+        meta.append(el("strong", "", cand.character_name || w.title || ""));
+        if (cand.character_name) meta.append(el("small", "", "出自《" + (w.title || "") + "》"));
+        titleWrap.append(meta);
+        tbody.append(el("tr", st.qualified ? "ca-winner" : "",
+          el("td", "admin-num", st.rank),
+          el("td", "", titleWrap),
+          el("td", "", el("span", "admin-source-badge", sourceLabel(w))),
+          el("td", "", el("strong", "admin-num", st.votes), " 票"),
+          el("td", "", st.qualified ? badge(acPhase === "audition" ? "暂列晋级" : "晋级决赛") : el("span", "admin-muted", "未入围"))));
+      }
+      table.append(el("thead", "", head), tbody);
+      panel.append(el("div", "admin-table-wrap", table));
+      return;
+    }
+
+    if (["voting", "closed", "published"].includes(acPhase) && ac) {
+      const results = ac.results?.[awardsCategory] || [];
+      if (!results.length) {
+        panel.append(el("p", "admin-empty", "该单项暂无决赛积分数据。"));
+        return;
+      }
+      const table = el("table", "admin-table");
+      const head = el("tr", "", ...["名次", "候选", "总分", "S", "A", "B"].map(h => {
+        const th = el("th", "", h);
+        th.scope = "col";
+        return th;
+      }));
+      const tbody = el("tbody", "");
+      for (const r of results) {
+        const cand = r.candidate || {};
+        const w = cand.work || {};
+        const titleWrap = el("div", "admin-record-title");
+        if (w.cover_url) titleWrap.append(cover(w));
+        const meta = el("div", "");
+        meta.append(el("strong", "", cand.character_name || w.title || ""));
+        if (cand.character_name) meta.append(el("small", "", "出自《" + (w.title || "") + "》"));
+        titleWrap.append(meta);
+        tbody.append(el("tr", r.rank <= 3 ? "ca-winner" : "",
+          el("td", "admin-num", r.rank),
+          el("td", "", titleWrap),
+          el("td", "", el("strong", "admin-num", r.points)),
+          el("td", "admin-num", r.s),
+          el("td", "admin-num", r.a),
+          el("td", "admin-num", r.b)));
+      }
+      table.append(el("thead", "", head), tbody);
+      panel.append(el("div", "admin-table-wrap", table));
+      return;
+    }
+
+    const rows = awardsData.rankings?.[awardsCategory] || [];
+    if (!rows.length) {
+      panel.append(el("p", "admin-empty", "该单项暂时还没有成员填写。"));
+      return;
+    }
+
+    const table = el("table", "admin-table");
+    table.setAttribute("aria-label", activeMeta.label + "统计");
+    const head = el("tr", "");
+    const headers = activeMeta.key === "character"
+      ? ["名次", "角色 / 出处", "来源", "票数", "投票成员", "简评"]
+      : ["名次", "作品", "来源", "票数", "投票成员", activeMeta.key === "music" ? "推荐曲目 / 备注" : "简评"];
+    for (const name of headers) {
+      const th = el("th", "", name);
+      th.scope = "col";
+      head.append(th);
+    }
+    const tbody = el("tbody", "");
+    for (const row of rows) {
+      const w = row.work || {};
+      const titleWrap = el("div", "admin-record-title");
+      if (w.cover_url) titleWrap.append(cover(w));
+      const titleMeta = el("div", "");
+      if (activeMeta.key === "character") {
+        titleMeta.append(el("strong", "", row.character_name || "未命名角色"));
+        titleMeta.append(el("small", "", "出自《" + (w.title || "") + "》"));
+      } else {
+        titleMeta.append(el("strong", "", w.title || ""));
+        if (w.original_title && w.original_title !== w.title) {
+          titleMeta.append(el("small", "", w.original_title));
+        }
+      }
+      titleWrap.append(titleMeta);
+
+      const sourceCell = el("td", "");
+      sourceCell.append(el("span", "admin-source-badge", sourceLabel(w)));
+      if (w.source_url) {
+        const link = el("a", "admin-record-link", "来源页 ↗");
+        link.href = w.source_url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        sourceCell.append(link);
+      }
+
+      const membersCell = el("td", "admin-nominators");
+      for (const mName of row.members || []) {
+        membersCell.append(el("span", "", mName));
+      }
+
+      const notesCell = el("td", "");
+      if (row.notes?.length) {
+        const list = el("div", "ca-awards-notes");
+        for (const item of row.notes) {
+          list.append(el("span", "ca-awards-note-item", item.member + "：" + item.note));
+        }
+        notesCell.append(list);
+      } else {
+        notesCell.append(el("span", "admin-muted", "—"));
+      }
+
+      tbody.append(el("tr", row.rank <= 3 ? "ca-winner" : "",
+        el("td", "admin-num", row.rank),
+        el("td", "", titleWrap),
+        sourceCell,
+        el("td", "", el("strong", "admin-num", row.votes), " 票"),
+        membersCell,
+        notesCell));
+    }
+    table.append(el("thead", "", head), tbody);
+    panel.append(el("div", "admin-table-wrap", table));
+  }
+
+  async function sendAwardsAction(payload, successMsg) {
+    if (awardsLoading) return;
+    awardsLoading = true;
+    awardsError = "";
+    status("正在更新单项奖阶段…");
+    try {
+      const response = await fetch("/api/admin/awards/contest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, revision: awardsContestData?.revision || 0 }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.phase) {
+        throw new Error(result?.message || "操作失败，请重试。");
+      }
+      awardsContestData = result;
+      await loadAwards();
+      render();
+      status(successMsg);
+    } catch (error) {
+      awardsError = error.message;
+      status(error.message, true);
+      render();
+    } finally {
+      awardsLoading = false;
+    }
+  }
+
+  async function loadAwards() {
+    awardsLoading = true;
+    awardsError = "";
+    try {
+      const [statsRes, contestRes] = await Promise.all([
+        fetch("/api/admin/awards", { headers: { Accept: "application/json" } }),
+        fetch("/api/admin/awards/contest", { headers: { Accept: "application/json" } }),
+      ]);
+      const result = await statsRes.json().catch(() => null);
+      const contestResult = await contestRes.json().catch(() => null);
+      if (statsRes.status === 401 || statsRes.status === 403) {
+        throw new Error("会话失效或管理权限已变更，请重新登录。");
+      }
+      if (!statsRes.ok || !result?.rankings) {
+        throw new Error(result?.message || "未能读取单项奖统计数据。");
+      }
+      awardsData = result;
+      if (contestRes.ok && contestResult?.phase) awardsContestData = contestResult;
+    } catch (error) {
+      awardsError = error instanceof TypeError ? "连接中断，未能读取单项奖统计数据。" : error.message;
+    } finally {
+      awardsLoading = false;
+    }
   }
 
   function resultsPanel(panel) {

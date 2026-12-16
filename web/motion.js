@@ -107,12 +107,13 @@
 
   decorateButtons(document);
   document.querySelectorAll(".result-list").forEach(setupList);
-  const results = document.querySelector("#catalog-results");
-  if (results) {
+  for (const selector of ["#catalog-results", "#awards-results", "#awards-selection-list", "#awards-tabs", "#awards-audition-panel", "#awards-voting-panel"]) {
+    const host = document.querySelector(selector);
+    if (!host) continue;
     new MutationObserver(() => {
-      decorateButtons(results);
-      results.querySelectorAll(".result-list").forEach(setupList);
-    }).observe(results, { childList: true, subtree: true });
+      decorateButtons(host);
+      host.querySelectorAll(".result-list").forEach(setupList);
+    }).observe(host, { childList: true, subtree: true });
   }
 
   /* ---------- 指针统一更新：倾斜、壁纸视差与轻风场 ---------- */
@@ -168,7 +169,7 @@
   };
 
   document.addEventListener("click", (event) => {
-    const trigger = event.target.closest(".button, .phase-card, .site-nav a, .site-subnav-item, .source-filter span");
+    const trigger = event.target.closest(".button, .phase-card, .site-nav a, .site-subnav-item, .source-filter span, .nav-awards, .awards-banner, .awards-tab, .awards-stage-tab");
     if (!trigger) return;
     const layer = document.createElement("span");
     layer.className = "fx-spark-layer";
@@ -375,7 +376,7 @@
         observer.unobserve(entry.target);
       }
     }, { rootMargin: "0px 0px -10% 0px", threshold: 0.1 });
-    for (const node of document.querySelectorAll(".event-flow > h2, .closed-panel, .admin-section")) {
+    for (const node of document.querySelectorAll(".event-flow > h2, .closed-panel, .admin-section, .awards-banner")) {
       node.setAttribute("data-reveal", "");
       observer.observe(node);
     }
@@ -881,7 +882,7 @@
       const NATIVE_CURSOR_SELECTOR =
         'input:not([type="radio"]):not([type="checkbox"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"], iframe, dialog:modal';
       const HOVER_TARGET_SELECTOR =
-        'a, button, label, summary, [role="button"], .phase-card, .work-card, .pool-card, .theme-chip';
+        'a, button, label, summary, [role="button"], .phase-card, .work-card, .pool-card, .theme-chip, .awards-tab, .awards-stage-tab, .awards-banner, .awards-spoiler, .awards-note-pill, .bl-select, .bl-card';
 
       let cursorActive = false;
       let cursorVisible = false;

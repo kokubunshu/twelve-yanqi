@@ -136,6 +136,7 @@ func newApp(cfg config, db *sql.DB) *app {
 	}
 	a.mux.HandleFunc("GET /{$}", a.index)
 	a.mux.HandleFunc("GET /dashboard", a.index)
+	a.mux.HandleFunc("GET /awards", a.index)
 	for _, stage := range eventStages {
 		a.mux.HandleFunc("GET "+stage.Path, a.index)
 	}
@@ -258,6 +259,7 @@ func newApp(cfg config, db *sql.DB) *app {
 		_, _ = io.WriteString(w, themeJS)
 	})
 	a.registerContest()
+	a.registerAwards()
 	return a
 }
 
@@ -289,12 +291,21 @@ func (a *app) index(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "暂时无法读取活动。", http.StatusServiceUnavailable)
 		return
 	}
+	awardsPhase, err := readAwardsPhase(r.Context(), a.db)
+	if err != nil {
+		http.Error(w, "暂时无法读取单项奖。", http.StatusServiceUnavailable)
+		return
+	}
 	lead, entry, action := stageLead(phase)
 	var current eventStage
-	for _, stage := range stages {
-		if stage.Path == r.URL.Path {
-			current = stage
-			break
+	if r.URL.Path == "/awards" {
+		current = eventStage{Path: "/awards", Name: "年度单项奖"}
+	} else {
+		for _, stage := range stages {
+			if stage.Path == r.URL.Path {
+				current = stage
+				break
+			}
 		}
 	}
 	status := map[string]string{
@@ -312,8 +323,10 @@ func (a *app) index(w http.ResponseWriter, r *http.Request) {
 		Stages                     []eventStage
 		Admin                      bool
 		EmbeddedLogin              bool
+		AwardsOpen                 bool
+		AwardsPhase                string
 		Phase, Lead, Entry, Action string
-	}{signedIn, m.Name, status, r.URL.Path, current, stages, signedIn && normalizeClubRole(m.ClubRole) != "", a.cfg.embeddedLogin, phase, lead, entry, action})
+	}{signedIn, m.Name, status, r.URL.Path, current, stages, signedIn && normalizeClubRole(m.ClubRole) != "", a.cfg.embeddedLogin, awardsOpenForPhase(awardsPhase), awardsPhase, phase, lead, entry, action})
 }
 
 func (a *app) session(w http.ResponseWriter, r *http.Request) {
