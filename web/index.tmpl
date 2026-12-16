@@ -12,9 +12,12 @@
   <script src="/theme.js"></script>
   {{if .SignedIn}}
   <link rel="stylesheet" href="/ballot.css">
+  <link rel="stylesheet" href="/awards.css">
   <script src="/nomination-export.js" defer></script>
+  <script src="/awards-export.js" defer></script>
   <script src="/work-details.js" defer></script>
   <script src="/catalog.js" defer></script>
+  <script src="/awards.js" defer></script>
   <script src="/view-transition.js" defer></script>
   <script src="/navigation.js" defer></script>
   <script src="/pool.js" defer></script>
@@ -72,7 +75,13 @@
         {{end}}
         {{end}}
       </nav>
-      {{if .Admin}}<a class="nav-admin" href="/admin">管理后台</a>{{end}}
+      <div class="sidebar-links">
+        <a class="nav-awards" href="/awards"{{if eq .Path "/awards"}} aria-current="page"{{end}}>
+          <span>年度单项奖</span>
+          <span class="nav-awards-badge" id="nav-awards-count" hidden>0/15</span>
+        </a>
+        {{if .Admin}}<a class="nav-admin" href="/admin">管理后台</a>{{end}}
+      </div>
       <div class="subtab-popover" id="subtab-popover" role="menu" aria-label="提名视图">
         <button type="button" role="menuitem" data-subtab="form" aria-current="true">提名表</button>
         <button type="button" role="menuitem" data-subtab="pool" aria-current="false">实时提名池</button>
@@ -109,6 +118,25 @@
           </li>
           {{end}}
         </ol>
+        <div class="awards-banner" id="dashboard-awards-banner">
+          <div class="awards-banner-copy">
+            <span class="awards-banner-eyebrow">SPECIAL AWARDS · 独立轻量评选</span>
+            <div class="awards-banner-title">
+              <h3>年度单项奖</h3>
+              <span class="stage-state{{if .AwardsOpen}} active{{end}}" id="awards-banner-state">{{if .AwardsOpen}}已开放{{else}}已截止{{end}}</span>
+            </div>
+            <p class="awards-banner-desc">从剧本、音乐、原画、角色与年度最佳实用<span class="awards-spoiler" data-spoiler tabindex="0" role="button" aria-label="点击或悬停查看标签：（涩涩奖）">（涩涩奖）</span>五个维度推荐你的私藏，同步经历提名、海选与两两对比决选。</p>
+            <div class="awards-banner-stages" id="awards-banner-stages" aria-label="单项奖流程">
+              <span class="awards-stage-chip is-active" data-stage="nomination">01 提名</span>
+              <span class="awards-stage-chip" data-stage="audition">02 海选</span>
+              <span class="awards-stage-chip" data-stage="voting">03 投票</span>
+            </div>
+            <div class="awards-mini-pills" id="awards-banner-pills" aria-label="单项奖填写进度"></div>
+          </div>
+          <div class="awards-banner-actions">
+            <a class="button outline compact awards-banner-cta" id="awards-banner-cta" href="/awards">进入单项奖 <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
       </section>
       </div>
       {{range $index, $stage := .Stages}}
@@ -232,6 +260,108 @@
       {{end}}
       </div>
       {{end}}
+      <div class="event-view" data-view="/awards" data-title="年度单项奖 · 十二盐器"{{if ne .Path "/awards"}} hidden{{end}}>
+      <section class="nomination awards-section" id="awards-view" aria-labelledby="awards-title" data-awards-phase="{{.AwardsPhase}}">
+        <div data-motion-surface>
+        <header class="nomination-heading awards-heading">
+          <a class="back-link" href="/dashboard"><span aria-hidden="true">←</span> 活动中控</a>
+          <div class="nomination-title">
+            <h1 id="awards-title" data-view-title tabindex="-1">年度单项奖</h1>
+            <span class="stage-state{{if .AwardsOpen}} active{{end}}" id="awards-stage-state">{{if .AwardsOpen}}提名已开放{{else}}进行中{{end}}</span>
+          </div>
+          <p id="awards-lead">每项可选 1–3 个，不强制全填；与主榜独立运行「提名 → 海选 → 对比投票」三阶段。</p>
+          <div class="awards-stage-nav" id="awards-stage-tabs" role="tablist" aria-label="单项奖阶段">
+            <button type="button" class="awards-stage-tab" role="tab" data-awards-stage="nomination" aria-selected="true">01 提名 <span class="awards-stage-badge" data-stage-badge="nomination">当前</span></button>
+            <button type="button" class="awards-stage-tab" role="tab" data-awards-stage="audition" aria-selected="false">02 海选 <span class="awards-stage-badge" data-stage-badge="audition">未开放</span></button>
+            <button type="button" class="awards-stage-tab" role="tab" data-awards-stage="voting" aria-selected="false">03 投票 <span class="awards-stage-badge" data-stage-badge="voting">未开放</span></button>
+          </div>
+          <div class="awards-tabs" id="awards-tabs" role="tablist" aria-label="单项奖类别"></div>
+        </header>
+        <div id="awards-nomination-panel">
+        <div class="nomination-layout awards-layout">
+          <div class="nomination-discovery">
+            <section class="closed-panel" id="awards-closed-panel" hidden>
+              <div class="closed-panel-copy">
+                <h2>年度单项奖已截止</h2>
+                <p>当前仅支持查看已填内容与导出汇总海报。</p>
+              </div>
+            </section>
+            <form id="awards-search" class="search-form" role="search" aria-label="搜索单项奖作品">
+              <label for="awards-keyword">搜索作品</label>
+              <div class="search-entry">
+                <input id="awards-keyword" name="q" type="search" placeholder="输入作品名或别名" maxlength="120" required>
+                <button class="button" type="submit">搜索 <span aria-hidden="true">↗</span></button>
+              </div>
+              <fieldset class="source-filter">
+                <legend>搜索来源</legend>
+                <label><input type="radio" name="source" value="all" checked><span>全部来源</span></label>
+                <label><input type="radio" name="source" value="bangumi"><span>Bangumi</span></label>
+                <label><input type="radio" name="source" value="vndb"><span>VNDB</span></label>
+              </fieldset>
+            </form>
+            <p id="awards-search-status" class="catalog-status" role="status"></p>
+            <div id="awards-results" class="catalog-results">
+              <div class="catalog-empty">
+                <span class="search-symbol" aria-hidden="true"></span>
+                <h2>搜索你想推荐的作品</h2>
+                <p>最佳音乐可补充推荐曲名；最佳角色选定作品后填写角色名即可。</p>
+              </div>
+            </div>
+          </div>
+          <dialog class="selected-panel awards-selected-panel" id="awards-selected-panel" aria-labelledby="awards-selection-title" open>
+            <header class="selected-heading">
+              <h2 id="awards-selection-title" tabindex="-1">最佳剧本</h2>
+              <div class="selected-total"><strong id="awards-selection-count">—</strong><span> / 3</span></div>
+            </header>
+            <div class="selection-feedback">
+              <div id="awards-meter" class="selection-meter awards-meter" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <p id="awards-selection-hint" hidden></p>
+              <div class="draft-sync-row">
+                <p class="draft-sync" id="awards-sync" role="status" data-state="pending">正在读取评选</p>
+                <button type="button" class="button outline compact" id="awards-retry" hidden>重试</button>
+              </div>
+              <p class="draft-error" id="awards-error" hidden></p>
+            </div>
+            <div class="selection-content">
+              <p class="selection-empty" id="awards-selection-empty" hidden>本单项还是空的。<br>从左侧搜索并加入作品。</p>
+              <ul id="awards-selection-list" class="work-list awards-selection-list"></ul>
+            </div>
+            <footer class="selection-footer">
+              <p id="awards-export-hint">任意填写至少 1 项即可导出汇总海报。</p>
+              <button type="button" class="button nomination-export" id="export-awards" aria-describedby="awards-export-hint" aria-haspopup="dialog" disabled>导出单项奖海报 PNG <span aria-hidden="true">↗</span></button>
+              <form method="dialog"><button type="submit" class="button outline">返回选择</button></form>
+            </footer>
+          </dialog>
+        </div>
+        </div>
+        <div id="awards-audition-panel" class="bl awards-ballot-stage" hidden></div>
+        <div id="awards-voting-panel" class="bl awards-ballot-stage" hidden></div>
+        </div>
+        <div class="selection-dock" id="awards-dock" hidden>
+          <div><strong>年度单项奖</strong><span class="draft-sync" id="awards-dock-sync" role="status" data-state="pending">正在读取评选</span></div>
+          <button type="button" class="button outline" id="awards-open-selection" aria-haspopup="dialog" aria-controls="awards-selected-panel">
+            已选 <span id="awards-dock-count">— / 3</span>
+          </button>
+        </div>
+        <p id="awards-notice" class="selection-notice" role="status"></p>
+        <dialog class="poster-preview" id="awards-preview" aria-labelledby="awards-preview-title" data-account-name="{{$.Name}}">
+          <header class="poster-preview-header">
+            <h2 id="awards-preview-title">单项奖海报预览</h2>
+            <form method="dialog"><button class="poster-preview-close" aria-label="关闭海报预览">×</button></form>
+          </header>
+          <div class="poster-preview-body">
+            <p class="poster-preview-status" id="awards-preview-status" role="status">正在生成单项奖海报预览…</p>
+            <div class="poster-preview-image" id="awards-preview-image"></div>
+          </div>
+          <footer class="poster-preview-actions">
+            <form method="dialog"><button class="button outline">取消</button></form>
+            <a class="button" id="confirm-awards-export" download="十二盐器-年度单项奖.png" hidden>确认导出 PNG <span aria-hidden="true">↓</span></a>
+          </footer>
+        </dialog>
+      </section>
+      </div>
     </main>
         <dialog class="work-details" id="work-details" aria-labelledby="work-details-title">
           <header class="work-details-header">
