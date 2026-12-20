@@ -1224,7 +1224,7 @@
     if (["voting", "closed", "published"].includes(acPhase) && ac) {
       const results = ac.results?.[awardsCategory] || [];
       if (!results.length) {
-        panel.append(el("p", "admin-empty", "该单项暂无决赛积分数据。"));
+        panel.append(el("p", "admin-empty", ["closed", "published"].includes(acPhase) ? "本届空缺" : "该单项暂无决赛积分数据。"));
         return;
       }
       const table = el("table", "admin-table");

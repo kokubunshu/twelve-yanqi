@@ -450,7 +450,7 @@
     }
     if (activeStage === "voting" && votingData?.phase === "published") {
       const rows = votingData.results?.[cat.key] || [];
-      return { text: rows.length + " 项", full: rows.length > 0 };
+      return { text: rows.length ? rows.length + " 项" : "本届空缺", full: rows.length > 0 };
     }
     const count = entriesFor(cat.key).length;
     const limit = cat.limit || 3;
@@ -507,7 +507,9 @@
     if (leadLine) {
       leadLine.textContent = nomOpen
         ? "每项可选 1–3 个，不强制全填；与主榜独立运行「提名 → 海选 → 对比投票」三阶段。"
-        : "单项奖提名已截止。可切换到当前开放的海选或投票阶段继续参与。";
+        : state.phase === "published"
+          ? "选择奖项查看排名和各档票数。"
+          : "单项奖提名已截止。可切换到当前开放的海选或投票阶段继续参与。";
     }
     if (closedPanel) closedPanel.hidden = nomOpen;
     if (searchForm) {
@@ -1255,11 +1257,13 @@
 
   function renderPublishedResults(cat) {
     const rows = votingData.results?.[cat.key] || [];
+    // Each complete ballot grades every finalist in this category once.
+    const ballots = rows.length ? rows[0].s + rows[0].a + rows[0].b : 0;
     const head = el("div", "awards-stage-head");
     const left = el("div");
     left.append(
       el("h2", "", cat.label + " · 最终榜单"),
-      el("p", "bl-note", `有效选票 ${votingData.ballots || 0} 张 · S 档 3 分、A 档 2 分、B 档 1 分。`)
+      el("p", "bl-note", `本项有效选票 ${ballots} 张 · S 档 3 分、A 档 2 分、B 档 1 分。`)
     );
     const csvLink = el("a", "button outline compact", "导出结果 CSV ↓");
     csvLink.href = "/api/admin/awards/contest.csv?kind=voting";
@@ -1267,7 +1271,7 @@
     head.append(left);
 
     if (!rows.length) {
-      votingPanel.replaceChildren(head, el("p", "bl-note", "本单项暂无最终结果。"));
+      votingPanel.replaceChildren(head, el("p", "bl-note", "本届空缺"));
       return;
     }
 

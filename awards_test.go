@@ -24,7 +24,7 @@ func TestAwardsFlowLimitsCharacterAndAdmin(t *testing.T) {
 	a := newApp(cfg, db)
 
 	memberToken := strings.Repeat("A", 43)
-	adminToken := strings.Repeat("B", 43)
+	adminToken := strings.Repeat("Q", 43)
 	if err := a.saveSession(ctx, identity{Issuer: "test", Subject: "m1", Name: "成员甲"}, memberToken, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -242,6 +242,13 @@ func TestAwardsFlowLimitsCharacterAndAdmin(t *testing.T) {
 		t.Fatalf("publish failed: %d %s", pubRes.Code, pubRes.Body.String())
 	}
 	_ = json.Unmarshal(pubRes.Body.Bytes(), &contest)
+	if len(contest.Finalists["music"]) == 0 || len(contest.Results["music"]) != 0 {
+		t.Fatal("skipped award must have finalists but no ranked winners")
+	}
+	csvRes = req(http.MethodGet, "/api/admin/awards/contest.csv?kind=voting", adminToken, "", nil)
+	if csvRes.Code != http.StatusOK || !strings.Contains(csvRes.Body.String(), "最佳音乐,本届空缺") {
+		t.Fatal("missing vacant music award in results CSV")
+	}
 	if contest.Phase != "published" || len(contest.Results["character"]) != 2 || contest.Results["character"][0].Candidate.ID != charCands[1].ID {
 		t.Fatalf("unexpected published character results: %+v", contest.Results["character"])
 	}

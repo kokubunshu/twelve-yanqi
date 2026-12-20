@@ -568,6 +568,10 @@ func (c *awardsContestState) tallyVoting(ctx context.Context, tx *sql.Tx) error 
 				scoreRows[i].Rank = scoreRows[i-1].Rank
 			}
 		}
+		// A ballot can skip individual awards. Every valid ranking earns points.
+		if len(scoreRows) > 0 && scoreRows[0].Points == 0 {
+			scoreRows = []awardScoreRow{}
+		}
 		c.Results[cat.Key] = scoreRows
 	}
 	return nil
@@ -1027,6 +1031,10 @@ func (a *app) exportAwardsContestCSV(w http.ResponseWriter, r *http.Request) {
 	} else {
 		_ = writer.Write([]string{"奖项", "名次", "总分", "S", "A", "B", "角色名", "作品", "来源", "来源编号"})
 		for _, cat := range awardCategories {
+			if len(c.Results[cat.Key]) == 0 {
+				_ = writer.Write([]string{cat.Label + cat.Spoiler, "本届空缺", "", "", "", "", "", "", "", ""})
+				continue
+			}
 			for _, row := range c.Results[cat.Key] {
 				rec := []string{
 					cat.Label + cat.Spoiler, strconv.Itoa(row.Rank), strconv.Itoa(row.Points),
