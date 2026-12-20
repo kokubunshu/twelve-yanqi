@@ -233,12 +233,12 @@ func compareScores(a, b scoreRow) int {
 
 // Defensively ignore an entire invalid ballot, never credit a partial group.
 func completeBallot(groups [][]int64, index map[int64]int) bool {
-	if len(groups) != 4 || len(index) != 48 {
+	if len(groups) != 4 || len(index) < 40 || len(index) > 48 {
 		return false
 	}
 	seen := make(map[int64]bool, 48)
 	for _, group := range groups {
-		if len(group) != 12 {
+		if len(group) < 10 || len(group) > 12 {
 			return false
 		}
 		for _, id := range group {
@@ -248,7 +248,7 @@ func completeBallot(groups [][]int64, index map[int64]int) bool {
 			seen[id] = true
 		}
 	}
-	return true
+	return len(seen) == len(index)
 }
 
 func rankWorks(works []catalogWork, ballots [][][]int64) []scoreRow {
@@ -364,8 +364,10 @@ func replayInsertion(ids []int64, answers *string) [][]int64 {
 }
 
 func checkComparison(ids []int64, answers string, order []int64) bool {
+	manual := strings.HasSuffix(answers, "!")
+	answers = strings.TrimSuffix(answers, "!")
 	answers, insertion := strings.CutPrefix(answers, "i")
-	if len(ids) != 12 || len(answers) > 33 || strings.Trim(answers, "123") != "" {
+	if len(ids) < 10 || len(ids) > 12 || len(answers) > 33 || strings.Trim(answers, "123") != "" {
 		return false
 	}
 	seen := make(map[int64]bool, len(ids))
@@ -385,10 +387,14 @@ func checkComparison(ids []int64, answers string, order []int64) bool {
 		return false
 	}
 	if len(order) == 0 {
-		return true // valid draft, including a completed comparison awaiting tie resolution
+		return !manual // valid draft, including a completed comparison awaiting tie resolution
 	}
 	if len(order) != len(ids) || blocks == nil {
 		return false
+	}
+	// A manual swap still requires a complete comparison and the same group.
+	if manual {
+		return subsetOfGroup(ids, order)
 	}
 	// A voter may reorder a tied block to fill the tiers, never move a work
 	// beyond a block boundary or use an ID twice.

@@ -724,3 +724,7 @@
     animation: none;
   }
 }
+
+button.awards-tier-chip { cursor: grab; touch-action: none; user-select: none; }
+.awards-tier-chip.is-moving { position: relative; z-index: 5; pointer-events: none; opacity: .8; }
+.awards-tier-chip.is-target, .awards-tier-chip[aria-pressed="true"] { outline: 2px solid var(--accent); }

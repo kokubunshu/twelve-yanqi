@@ -1075,7 +1075,7 @@
       box.append(
         el("h2", "", ended ? "单项奖海选已截止" : "单项奖海选暂未开放"),
         el("p", "bl-note", ended
-          ? (auditionData.submitted ? "已收到你的单项奖海选选票，请等待或进入正式投票。" : "海选阶段已结束。")
+          ? (auditionData.submitted ? "已收到你的单项奖海选选票，请等待或进入排名投票。" : "海选阶段已结束。")
           : "当前正在进行提名或候选整理，开放海选后可在此分组投票。")
       );
       const refresh = el("button", "button outline compact", "刷新状态");
@@ -1155,7 +1155,7 @@
     auditionPanel.replaceChildren(head, cands.length ? grid : el("p", "bl-note", "本单项没有入围候选，可切换其他单项投票。"), dockBar);
   }
 
-  /* ---------- 正式投票与结果公布（/api/awards/voting） ---------- */
+  /* ---------- 排名投票与结果公布（/api/awards/voting） ---------- */
 
   async function loadVoting() {
     if (votingLoading) return;
@@ -1231,7 +1231,7 @@
       notify("请至少完成一个单项的对比排序后再提交。", true);
       return;
     }
-    if (!await confirmDialog(`确认提交单项奖正式选票（已完成 ${completed} 个单项排序）？`, "提交")) return;
+    if (!await confirmDialog(`确认提交单项奖排名选票（已完成 ${completed} 个单项排序）？`, "提交")) return;
     votingSubmitting = true;
     renderVotingPanel();
     try {
@@ -1245,7 +1245,7 @@
       votingData.revision = saved.revision;
       votingData.submitted = structuredClone(votingDraft);
       votingError = "";
-      notify("已提交单项奖正式选票。");
+      notify("已提交单项奖排名选票。");
     } catch (err) {
       votingError = err.message;
       notify(err.message, true);
@@ -1348,7 +1348,7 @@
       const ended = votingData.phase === "closed";
       const box = el("div", "bl-box");
       box.append(
-        el("h2", "", ended ? "单项奖正式投票已截止" : "单项奖正式投票暂未开放"),
+        el("h2", "", ended ? "单项奖排名投票已截止" : "单项奖排名投票暂未开放"),
         el("p", "bl-note", ended
           ? "投票已结束，结果正在核对中。"
           : "海选晋级后将在此开启「两两对比」排序与 S / A / B 分档。")
@@ -1402,7 +1402,7 @@
       box.append(el("h3", "", "仅 1 名候选入围，自动列为 S 档"), el("p", "bl-note", cands[0].character_name || cands[0].work.title));
       stageArea.append(box);
     } else {
-      const replay = replayInsertion(ids, cb.answers || INSERTION_PREFIX);
+      const replay = replayInsertion(ids, (cb.answers || INSERTION_PREFIX).replace(/!$/, ""));
       if (replay.pair) {
         const leftCand = byID.get(replay.pair[0][0]);
         const rightCand = byID.get(replay.pair[1][0]);
@@ -1507,7 +1507,7 @@
           box.append(pickRow);
           stageArea.append(box);
         } else {
-          cb.order = dist.ids;
+          if (!cb.answers.endsWith("!")) cb.order = dist.ids;
           const doneBar = el("div", "bl-row");
           const resetBtn = el("button", "button outline compact", "重新对比本单项");
           resetBtn.type = "button";
@@ -1520,7 +1520,7 @@
             renderVotingPanel();
             saveVotingDraft();
           });
-          doneBar.append(el("p", "bl-note", "✓ 本单项排序已完成"), resetBtn);
+          doneBar.append(el("p", "bl-note", "拖动或依次点选两项交换位置，提交后计票。"), resetBtn);
           stageArea.append(doneBar);
         }
       }
@@ -1546,11 +1546,23 @@
           for (const id of tg.ids) {
             const cand = byID.get(id);
             if (!cand) continue;
-            chips.append(el("span", "awards-tier-chip", cand.character_name || cand.work.title));
+            const chip = el(cb.order.length === ids.length ? "button" : "span", "awards-tier-chip", cand.character_name || cand.work.title);
+            if (chip.tagName === "BUTTON") chip.type = "button";
+            chips.append(chip);
           }
           if (!tg.ids.length) chips.append(el("span", "bl-note", "—"));
           row.append(chips);
           tiersWrap.append(row);
+        }
+        if (cb.order.length === ids.length) {
+          const chips = [...tiersWrap.querySelectorAll("button.awards-tier-chip")];
+          bindTierSwaps(chips, chips, (from, to) => {
+            if (votingSubmitting) return;
+            [cb.order[from], cb.order[to]] = [cb.order[to], cb.order[from]];
+            if (!cb.answers.endsWith("!")) cb.answers += "!";
+            votingDirty = true;
+            saveVotingDraft();
+          });
         }
         board.append(tiersWrap);
         stageArea.append(board);
@@ -1569,7 +1581,7 @@
       : votingData.submitted ? "✓ 已提交 · 截止前可修改重投"
       : `✓ 草稿已同步 · 已完成 ${completedCount} 个单项`;
     const st = el("p", "bl-status" + (votingError ? " bl-error" : ""), statusText);
-    const submitBtn = el("button", "button", votingData.submitted ? "重新提交正式选票" : "提交单项奖正式选票");
+    const submitBtn = el("button", "button", votingData.submitted ? "重新提交排名选票" : "提交单项奖排名选票");
     submitBtn.type = "button";
     submitBtn.disabled = completedCount === 0 || votingDirty || votingSaving || votingSubmitting;
     submitBtn.addEventListener("click", submitVotingBallot);

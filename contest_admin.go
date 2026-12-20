@@ -60,7 +60,7 @@ func (c *contestState) tally(ctx context.Context, tx *sql.Tx) error {
 	} else {
 		c.VotingBallots = count
 		var finalists []catalogWork
-		byID := c.works()
+		byID := c.stageWorks("voting")
 		for _, g := range c.FinalGroups {
 			for _, id := range g {
 				finalists = append(finalists, byID[id])
@@ -123,18 +123,18 @@ func (c *contestState) change(ctx context.Context, tx *sql.Tx, cmd adminAction) 
 		c.Phase = "voting"
 	case "close_voting":
 		if c.Phase != "voting" {
-			return conflict("当前没有开放正式投票。")
+			return conflict("当前没有开放排名投票。")
 		}
 		if err := c.tally(ctx, tx); err != nil {
 			return err
 		}
-		if c.VotingBallots == 0 || len(c.Results) != 48 {
-			return invalid("正式投票还没有完整选票。")
+		if c.VotingBallots == 0 || len(c.Results) < 40 {
+			return invalid("排名投票还没有完整选票。")
 		}
 		c.Phase = "closed"
 	case "publish":
 		if c.Phase != "closed" {
-			return conflict("请先截止正式投票。")
+			return conflict("请先截止排名投票。")
 		}
 		c.Phase = "published"
 	default:
@@ -240,27 +240,42 @@ func (a *app) exportContest(w http.ResponseWriter, r *http.Request) {
 				records = append(records, []string{string(rune('A' + i)), n(s.Rank), item.Title, n(s.Votes), n(item.Nominations), n(item.Lot), pass, strconv.FormatInt(item.ID, 10), c.Seed, strings.Join(refs, " / ")})
 			}
 		}
-	case "audition_voters":
-		report, reportErr := readVoterReport(ctx, a.db, c.Phase)
+	case "audition_voters", "voting_voters":
+		stage := strings.TrimSuffix(kind, "_voters")
+		report, reportErr := readVoterReport(ctx, a.db, c.Phase, stage)
 		if reportErr != nil {
 			contestError(w, reportErr)
 			return
 		}
-		header := []string{"成员", "有效提名成员", "状态", "提交时间", "有未提交改动"}
-		for i := 0; i < c.Count; i++ {
+		header := []string{"成员", "状态", "提交时间", "有未提交改动"}
+		count := c.Count
+		if stage == "voting" {
+			count = 4
+		}
+		for i := 0; i < count; i++ {
 			header = append(header, string(rune('A'+i))+"组选择")
 		}
 		records = append(records, header)
-		works := c.works()
+		works := c.stageWorks(stage)
 		for _, voter := range report.Voters {
+			if voter.Status == "none" {
+				continue
+			}
 			effective := voter.Submitted
 			if effective == nil {
 				effective = voter.Draft
 			}
-			row := []string{voter.Name, yesNo(voter.Eligible), voterStatusName(voter.Status),
-				formatBallotTime(voter.SubmittedAt), yesNo(voter.Modified)}
-			for i := 0; i < c.Count; i++ {
-				row = append(row, ballotGroupTitles(effective, i, works))
+			row := []string{voter.Name, voterStatusName(voter.Status), formatBallotTime(voter.SubmittedAt), yesNo(voter.Modified)}
+			for i := 0; i < count; i++ {
+				if stage == "audition" {
+					row = append(row, ballotGroupTitles(effective, i, works))
+					continue
+				}
+				var titles []string
+				for j, id := range effective.Groups[i] {
+					titles = append(titles, fmt.Sprintf("%c · %s", "SABC"[j/3], works[id].Title))
+				}
+				row = append(row, joinTitles(titles))
 			}
 			records = append(records, row)
 		}

@@ -738,3 +738,22 @@
 @media (max-width: 660px) {
   .ca-awards-rules { grid-template-columns: minmax(0, 1fr); }
 }
+
+.ca-nav-label { padding: .4rem .75rem 0; color: var(--muted); font-size: var(--text-2xs); font-weight: 600; }
+.ca-nav-label:not(:first-child) { border-top: 1px solid var(--line); margin-top: .25rem; }
+.ca-results-scroll { max-height: 60dvh; overflow: auto; }
+.ca-results-scroll thead { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.ca-sidebar { align-content: start; }
+.ca-vote-stat.is-total { background: var(--accent-surface); }
+.ca-panel-head .ca-segmented { margin-top: .5rem; }
+@media (min-width: 1040px) {
+  .ca-sidebar { max-height: calc(100dvh - 6rem); overflow-y: auto; }
+  .ca-voter-table { max-height: 55dvh; overflow: auto; }
+}
+@media (max-width: 1039px) {
+  .ca-nav-label { display: none; }
+  .ca-nav { flex-wrap: wrap; }
+  .ca-vote-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+
+.ca-panel-head .ca-segmented button[aria-pressed="true"] { background: var(--accent); color: var(--surface); }

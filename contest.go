@@ -78,6 +78,7 @@ type contestState struct {
 	Suggestions     []pairing    `json:"suggestions,omitempty"`
 	Groups          [][]int64    `json:"groups"`
 	Standings       [][]standing `json:"standings"`
+	FinalCandidates []contestant `json:"final_candidates,omitempty"`
 	FinalGroups     [][]int64    `json:"final_groups"`
 	Results         []scoreRow   `json:"results"`
 	AuditionBallots int          `json:"audition_ballots"`
@@ -85,6 +86,7 @@ type contestState struct {
 }
 
 type adminAction struct {
+	Adjust   bool    `json:"adjust"`
 	Action   string  `json:"action"`
 	Revision int     `json:"revision"`
 	Count    int     `json:"count"`
@@ -268,7 +270,13 @@ func (c *contestState) suggestions(ctx context.Context, tx *sql.Tx) error {
 
 func (c *contestState) edit(ctx context.Context, tx *sql.Tx, cmd adminAction) error {
 	if c.Phase != "review" {
-		return conflict("仅在候选整理阶段允许调整。")
+		if (cmd.Action == "delete" || cmd.Action == "merge") && (c.Phase == "audition" || c.Phase == "qualified" || c.Phase == "voting" || c.Phase == "closed") {
+			if !cmd.Adjust {
+				return conflict("请确认调整对已有选票的影响。")
+			}
+			return c.adjust(ctx, tx, cmd)
+		}
+		return conflict("当前阶段不允许此操作。")
 	}
 	find := func(id int64) int {
 		return slices.IndexFunc(c.Candidates, func(item contestant) bool { return item.ID == id })
@@ -330,24 +338,9 @@ func (c *contestState) edit(ctx context.Context, tx *sql.Tx, cmd adminAction) er
 			}
 		}
 	case "merge":
-		left := &c.Candidates[i]
-		left.Sources = append(left.Sources, c.Candidates[j].Sources...)
-		title := strings.TrimSpace(cmd.Title)
-		if title == "" {
-			title = left.Title
+		if err := mergeCandidate(&c.Candidates[i], c.Candidates[j], cmd); err != nil {
+			return err
 		}
-		if utf8.RuneCountInString(title) > 512 {
-			return invalid("展示名称过长。")
-		}
-		if cmd.CoverID != 0 {
-			idx := slices.IndexFunc(left.Sources, func(w catalogWork) bool { return w.ID == cmd.CoverID })
-			if idx < 0 {
-				return invalid("封面必须来自合并作品。")
-			}
-			left.catalogWork = left.Sources[idx]
-			left.ID = cmd.Left
-		}
-		left.Title = title
 		c.Candidates = slices.Delete(c.Candidates, j, j+1)
 	case "split":
 		sources := c.Candidates[i].Sources
@@ -366,4 +359,25 @@ func (c *contestState) edit(ctx context.Context, tx *sql.Tx, cmd adminAction) er
 			removed[p.Left] || removed[p.Right]
 	})
 	return c.reseed(ctx, tx)
+}
+
+func mergeCandidate(left *contestant, right contestant, cmd adminAction) error {
+	left.Sources = append(left.Sources, right.Sources...)
+	title := strings.TrimSpace(cmd.Title)
+	if title == "" {
+		title = left.Title
+	}
+	if utf8.RuneCountInString(title) > 512 {
+		return invalid("展示名称过长。")
+	}
+	if cmd.CoverID != 0 {
+		idx := slices.IndexFunc(left.Sources, func(w catalogWork) bool { return w.ID == cmd.CoverID })
+		if idx < 0 {
+			return invalid("封面必须来自合并作品。")
+		}
+		left.catalogWork = left.Sources[idx]
+		left.ID = cmd.Left
+	}
+	left.Title = title
+	return nil
 }

@@ -312,3 +312,10 @@
 .bl-confirm::backdrop { background: var(--scrim); }
 .bl-confirm p { margin: var(--space-4) 0 var(--space-6); color: var(--muted); }
 .bl-confirm .bl-tools { justify-content: flex-end; }
+
+.bl-move { display: grid; flex: none; padding: 0; border: 0; background: transparent; border-radius: var(--radius-sm); cursor: grab; touch-action: none; user-select: none; }
+.bl-move > * { pointer-events: none; }
+.bl-move[aria-pressed="true"], .bl-move:focus-visible, .bl-title.is-target { outline: 3px solid var(--accent); outline-offset: 2px; }
+.bl-title.is-target { background: var(--accent-surface); }
+.bl-move.is-moving { position: relative; z-index: 5; pointer-events: none; opacity: .8; }
+@media (max-width: 720px) { .bl-move { width: 100%; } }

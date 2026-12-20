@@ -376,7 +376,8 @@ func checkAwardComparison(ids []int64, answers string, order []int64) bool {
 	if len(ids) < 2 || len(ids) > 24 {
 		return false
 	}
-	answers, insertion := strings.CutPrefix(answers, "i")
+	manual := strings.HasSuffix(answers, "!")
+	answers, insertion := strings.CutPrefix(strings.TrimSuffix(answers, "!"), "i")
 	if !insertion || len(answers) > len(ids)*6 || strings.Trim(answers, "123") != "" {
 		return false
 	}
@@ -392,10 +393,13 @@ func checkAwardComparison(ids []int64, answers string, order []int64) bool {
 		return false
 	}
 	if len(order) == 0 {
-		return true
+		return !manual
 	}
 	if len(order) != len(ids) || blocks == nil {
 		return false
+	}
+	if manual {
+		return subsetOfGroup(ids, order)
 	}
 	for _, block := range blocks {
 		for _, id := range order[:len(block)] {
@@ -711,7 +715,7 @@ func (c *awardsContestState) applyAdminAction(ctx context.Context, tx *sql.Tx, c
 		c.Phase = "closed"
 	case "publish":
 		if c.Phase != "closed" {
-			return conflict("请先截止单项奖正式投票。")
+			return conflict("请先截止单项奖排名投票。")
 		}
 		c.Phase = "published"
 	default:
@@ -885,7 +889,7 @@ func (c *awardsContestState) validateAuditionBallot(memberID int64, b awardAudit
 
 func (c *awardsContestState) validateVotingBallot(memberID int64, b awardVotingBallot, submit bool) error {
 	if c.Phase != "voting" {
-		return conflict("单项奖正式投票暂未开放或已截止。")
+		return conflict("单项奖排名投票暂未开放或已截止。")
 	}
 	shuffled := c.shuffledCandidates("voting", memberID)
 	completedCount := 0

@@ -52,14 +52,14 @@ func sameAuditionChoices(left, right ballot) bool {
 	return true
 }
 
-func readVoterReport(ctx context.Context, query ballotQueryer, phase string) (voterReport, error) {
-	report := voterReport{Phase: phase, Stage: "audition", Voters: []memberBallot{}}
+func readVoterReport(ctx context.Context, query ballotQueryer, phase, stage string) (voterReport, error) {
+	report := voterReport{Phase: phase, Stage: stage, Voters: []memberBallot{}}
 	rows, err := query.QueryContext(ctx, `SELECT m.name,
 		(SELECT COUNT(*) FROM nomination_draft_works AS d WHERE d.member_id = m.id) >= 3,
 		b.revision, b.submitted_at, b.draft, b.submitted
 		FROM members AS m
-		LEFT JOIN contest_ballots AS b ON b.member_id = m.id AND b.stage = 'audition'
-		ORDER BY m.name COLLATE NOCASE, m.id`)
+		LEFT JOIN contest_ballots AS b ON b.member_id = m.id AND b.stage = ?
+		ORDER BY m.name COLLATE NOCASE, m.id`, stage)
 	if err != nil {
 		return voterReport{}, err
 	}
@@ -95,6 +95,9 @@ func readVoterReport(ctx context.Context, query ballotQueryer, phase string) (vo
 		case item.Submitted != nil:
 			item.Status = "submitted"
 			item.Modified = item.Draft != nil && !sameAuditionChoices(*item.Submitted, *item.Draft)
+			if stage == "voting" && item.Draft != nil {
+				item.Modified = !slices.EqualFunc(item.Submitted.Groups, item.Draft.Groups, slices.Equal[[]int64])
+			}
 			report.Submitted++
 			if item.Modified {
 				report.Modified++
@@ -124,7 +127,15 @@ func (a *app) contestBallots(w http.ResponseWriter, r *http.Request) {
 		contestError(w, err)
 		return
 	}
-	report, err := readVoterReport(r.Context(), a.db, phase)
+	stage := r.URL.Query().Get("stage")
+	if stage == "" {
+		stage = "audition"
+	}
+	if stage != "audition" && stage != "voting" {
+		catalogError(w, 400, "未知投票阶段。")
+		return
+	}
+	report, err := readVoterReport(r.Context(), a.db, phase, stage)
 	if err != nil {
 		contestError(w, err)
 		return

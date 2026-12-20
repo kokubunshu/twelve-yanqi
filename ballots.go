@@ -57,7 +57,7 @@ func (c contestState) view(ctx context.Context, tx *sql.Tx, stage string, member
 		v.Ballots = c.VotingBallots
 	}
 	if c.Phase == stage {
-		works := c.works()
+		works := c.stageWorks(stage)
 		for _, g := range c.ballotIDs(stage, memberID) {
 			group := make([]catalogWork, len(g))
 			for k, id := range g {
@@ -127,11 +127,14 @@ func (c contestState) validateBallot(stage string, memberID int64, b ballot, sub
 		return invalid("请提供四组比较进度。")
 	}
 	for i, g := range b.Groups {
-		if submit && len(g) != 12 {
+		if submit && len(g) != len(ids[i]) {
 			return invalid("请先完成四组比较和分档。")
 		}
 		if len(b.Picks) > 0 && !subsetOfGroup(ids[i], b.Picks[i]) {
 			return invalid("并列分档记录无效。")
+		}
+		if b.Answers[i] == "adjusted" && len(ids[i]) < 12 && len(g) == len(ids[i]) && subsetOfGroup(ids[i], g) {
+			continue // checked against the stored draft by the handler
 		}
 		if !checkComparison(ids[i], b.Answers[i], g) {
 			return invalid(fmt.Sprintf("%c 组的分档与比较结果不一致。", 'A'+i))
@@ -194,7 +197,20 @@ func (a *app) ballotHandler(stage string) http.HandlerFunc {
 			if write {
 				submit := r.Method == "POST"
 				if err = c.validateBallot(stage, member.ID, input.ballot, submit); err == nil {
-					err = saveBallot(ctx, tx, stage, member.ID, input.ballot, input.Revision, submit)
+					if slices.Contains(input.Answers, "adjusted") {
+						var prior ballotView
+						prior, err = c.view(ctx, tx, stage, member.ID)
+						if err == nil {
+							for i, answer := range input.Answers {
+								if answer == "adjusted" && (prior.Draft == nil || len(prior.Draft.Answers) <= i || prior.Draft.Answers[i] != "adjusted") {
+									err = invalid("请先完成本组比较。")
+								}
+							}
+						}
+					}
+					if err == nil {
+						err = saveBallot(ctx, tx, stage, member.ID, input.ballot, input.Revision, submit)
+					}
 				}
 				result = map[string]int{"revision": input.Revision + 1}
 			} else {

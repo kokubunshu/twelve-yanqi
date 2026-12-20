@@ -17,6 +17,7 @@
   <script src="/awards-export.js" defer></script>
   <script src="/work-details.js" defer></script>
   <script src="/catalog.js" defer></script>
+  <script src="/tier-swaps.js" defer></script>
   <script src="/awards.js" defer></script>
   <script src="/view-transition.js" defer></script>
   <script src="/navigation.js" defer></script>
@@ -249,7 +250,7 @@
       <section class="stage-header" aria-labelledby="stage-title-{{$index}}">
         <a class="back-link" href="/dashboard"><span aria-hidden="true">←</span> 返回活动中控</a>
         <div class="stage-heading">
-          <h1 id="stage-title-{{$index}}" data-view-title tabindex="-1">{{if eq .Path "/audition"}}海选{{else if eq $.Phase "published"}}评选结果{{else}}正式投票{{end}}</h1>
+          <h1 id="stage-title-{{$index}}" data-view-title tabindex="-1">{{if eq .Path "/audition"}}海选{{else if eq $.Phase "published"}}评选结果{{else}}排名投票{{end}}</h1>
           <span class="stage-state{{if .Open}} active{{end}}">{{.State}}</span>
         </div>
         <p>{{.Description}}</p>

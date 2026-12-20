@@ -8,10 +8,10 @@
   const voterEndpoint = "/api/admin/contest/ballots";
   const steps = {
     nomination: ["提名中", "截止提名", "freeze", "按当前原始名单冻结提名。满 3 部的名单有效，截止后成员将不能修改提名。"],
-    review: ["候选整理中", "开放海选", "open_audition", "开放后将锁定候选、分组和选票规则，无法再合并、删除或调整。"],
-    audition: ["海选中", "截止海选", "close_audition", "停止接收海选选票，按各组最终票数确定 48 部晋级作品，并生成正式分组。"],
-    qualified: ["海选已截止", "开放正式投票", "open_voting", "将公布 A–D 四组作品，成员可以开始比较。正式分组将锁定。"],
-    voting: ["正式投票中", "截止正式投票", "close_voting", "停止接收正式选票，冻结最终得分。核对完排名后可单独发布。"],
+    review: ["候选整理中", "开放海选", "open_audition", "开放后锁定分组规则，仍可在作品调整中合并或删除。"],
+    audition: ["海选中", "截止海选", "close_audition", "停止接收海选选票，按各组最终票数确定 48 部晋级作品，并生成排名分组。"],
+    qualified: ["海选已截止", "开放排名投票", "open_voting", "将公布 A–D 四组作品，成员可以开始比较。"],
+    voting: ["排名投票中", "截止排名投票", "close_voting", "停止接收排名选票，冻结最终得分。核对完排名后可单独发布。"],
     closed: ["结果待发布", "发布结果", "publish", "将向活动参与者公布最终排名和各档票数。发布后无法撤回。"],
     published: ["结果已发布"],
   };
@@ -23,8 +23,12 @@
   let matchIndex = 0, query = "";
   let voters = null, votersLoading = false, votersError = "";
   let awardsData = null, awardsContestData = null, awardsLoading = false, awardsError = "", awardsCategory = "script";
-  let voterFilter = "all", voterQuery = "", voterEligibleOnly = false, voterSort = "status", voterPage = 1;
-  const VOTER_PAGE_SIZE = 12;
+  let voterFilter = "all", voterQuery = "", voterStage = null, voterSort = "status", voterPage = 1;
+  const VOTER_PAGE_SIZE = 8;
+  const ranking = () => voterStage === "voting";
+  const stageLabel = () => ranking() ? "排名" : "海选";
+  const finalPool = () => data.final_candidates || candidates.filter(w => data.final_groups.flat().includes(w.id));
+  const finalByID = id => data.final_candidates?.find(w => w.id === id) || byID.get(id);
   const archive = document.getElementById("admin-archive");
   const archiveHost = document.getElementById("admin-archive-host");
   const archiveWorks = archive ? [...archive.querySelectorAll("#archive-works-body tr")] : [];
@@ -96,7 +100,10 @@
       data = result;
       candidates = data.candidates || [];
       byID = new Map(candidates.map(work => [work.id, work]));
-      if (needsVoterReport(data.phase) && (!voters || voters.phase !== data.phase)) await loadVoters();
+      if (needsVoterReport(data.phase)) {
+        voterStage ||= ["voting", "closed", "published"].includes(data.phase) ? "voting" : "audition";
+        await loadVoters();
+      }
       if (!section || !tabsFor(data.phase).includes(section)) section = defaultSection(data.phase);
       render();
       status(success);
@@ -145,10 +152,11 @@
   function tabsFor(phase) {
     if (phase === "nomination") return ["archive", "awards"];
     if (phase === "review") return ["review", "audition", "awards", "archive"];
-    const tabs = ["voters", "audition"];
-    if (phase !== "audition" && data.final_groups?.length) tabs.push("voting");
+    const tabs = ["voters"];
     if (["voting", "closed", "published"].includes(phase)) tabs.push("results");
-    tabs.push("awards", "archive");
+    if (phase !== "published") tabs.push("adjust");
+    if (phase !== "audition") tabs.push("voting");
+    tabs.push("audition", "archive", "awards");
     return tabs;
   }
 
@@ -158,7 +166,7 @@
       review: "review",
       audition: "voters",
       qualified: "voting",
-      voting: "voting",
+      voting: "voters",
       closed: "results",
       published: "results",
     })[phase] || "archive";
@@ -166,9 +174,10 @@
 
   function tabLabel(id, phase) {
     if (id === "review") return "候选整理";
-    if (id === "voters") return phase === "audition" ? "成员投票" : "海选投票";
+    if (id === "voters") return "参与记录";
+    if (id === "adjust") return "作品调整";
     if (id === "audition") return phase === "review" ? "海选规则" : phase === "audition" ? "票数统计" : "海选名单";
-    if (id === "voting") return "正式分组";
+    if (id === "voting") return "排名分组";
     if (id === "results") return ({ voting: "实时排名", closed: "总榜预览", published: "最终排名" }[phase] || "结果管理");
     if (id === "awards") return "单项奖统计";
     return "提名档案";
@@ -177,12 +186,8 @@
   function phaseSummary(phase) {
     if (phase === "nomination") return "原始名单选满 3 部才计入海选。可先核对提名档案。";
     if (phase === "review") return `有效名单 ${data.eligible} 份 · 未满 3 部 ${data.excluded} 份 · 候选 ${candidates.length} 部`;
-    if (phase === "audition") {
-      if (voters) return `已登录 ${voters.total_members} 位 · 已提交 ${voters.submitted} · 草稿 ${voters.draft} · 未开始 ${voters.not_started}`;
-      return `有效海选票 ${data.audition_ballots || 0} 张`;
-    }
-    if (phase === "published") return "结果已公布，可在总榜查看完整排名与各档票数。";
-    return `有效海选票 ${data.audition_ballots || 0} 张 · 有效正式票 ${data.voting_ballots || 0} 张`;
+    return phase === "audition" ? `海选已提交 ${data.audition_ballots || 0} 人` :
+      `海选已提交 ${data.audition_ballots || 0} 人 · 排名已提交 ${data.voting_ballots || 0} 人`;
   }
 
   function render() {
@@ -201,8 +206,8 @@
         warning = "请先检查分组和每组选票上限，确保每组作品充足。";
       }
     }
-    if (phase === "audition" && !data.audition_ballots) warning = "尚无有效海选选票，暂时无法截止。";
-    if (phase === "voting" && !data.voting_ballots) warning = "尚无有效正式选票，暂时无法截止。";
+    if (phase === "audition" && !data.audition_ballots) warning = "尚无海选提交记录，暂时无法截止。";
+    if (phase === "voting" && !data.voting_ballots) warning = "尚无排名提交记录，暂时无法截止。";
 
     const actions = el("div", "ca-side-actions");
     if (review) {
@@ -237,11 +242,13 @@
       const nav = el("nav", "ca-nav");
       nav.setAttribute("aria-label", "后台视图");
       for (const id of tabs) {
+        const label = { voters: "投票概览", adjust: "名单管理", archive: "历史查询", awards: "独立活动" }[id];
+        if (label) nav.append(el("span", "ca-nav-label", label));
         const tab = el("button", "ca-nav-item", tabLabel(id, phase));
         tab.type = "button";
         tab.setAttribute("aria-pressed", String(section === id));
         if (id === "review") tab.append(el("span", "ca-nav-count", String(candidates.length)));
-        if (id === "voters" && voters) tab.append(el("span", "ca-nav-count", `${voters.submitted}/${voters.total_members}`));
+        if (id === "voters" && voters) tab.append(el("span", "ca-nav-count", `${stageLabel()} ${voters.submitted + voters.draft}`));
         if (id === "audition" && phase === "audition") tab.append(el("span", "ca-nav-count", String(data.audition_ballots || 0)));
         if (id === "awards" && awardsData?.totals) tab.append(el("span", "ca-nav-count", String(awardsData.totals.entries || 0)));
         tab.addEventListener("click", () => {
@@ -262,7 +269,7 @@
     const panel = el("div", "ca-stack ca-panel");
     main.append(panel);
     body.replaceChildren(el("div", "ca-workspace", sidebar, main));
-    if (section === "review") candidatePanel(panel);
+    if (section === "review" || section === "adjust") candidatePanel(panel);
     else if (section === "audition") {
       if (review) rulesPanel(panel, advance);
       else standingsPanel(panel);
@@ -274,12 +281,12 @@
   }
 
   async function fetchVoterReport() {
-    const response = await fetch(voterEndpoint, { headers: { Accept: "application/json" } });
+    const response = await fetch(voterEndpoint + "?stage=" + voterStage, { headers: { Accept: "application/json" } });
     const result = await response.json().catch(() => null);
     if (response.status === 401 || response.status === 403) {
       throw new Error("会话失效或管理权限已变更，请重新登录。");
     }
-    if (!response.ok || result?.stage !== "audition") {
+    if (!response.ok || result?.stage !== voterStage) {
       throw new Error(result?.message || "未能读取成员投票数据。");
     }
     return result;
@@ -288,6 +295,7 @@
   async function loadVoters() {
     votersLoading = true;
     votersError = "";
+    voters = null;
     try {
       voters = await fetchVoterReport();
     } catch (error) {
@@ -300,15 +308,11 @@
   async function refreshVoters() {
     if (votersLoading) return;
     status("正在刷新成员投票数据…");
-    votersLoading = true;
-    render();
-    await loadVoters();
-    render();
-    status(votersError || "成员投票数据已刷新。", Boolean(votersError));
+    await request(null, "已刷新参与记录和排名。");
   }
 
   function workByID(id) {
-    return byID?.get(id) || { id, title: "作品 #" + id, original_title: "", cover_url: "" };
+    return (ranking() ? finalByID(id) : byID.get(id)) || { id, title: "作品 #" + id, original_title: "", cover_url: "" };
   }
 
   function formatVoterTime(unix) {
@@ -326,20 +330,10 @@
   };
 
   function computeVoterStats(report) {
-    const list = report.voters || [];
-    const eligible = list.filter(item => item.eligible);
-    return {
-      total: report.total_members,
-      submitted: report.submitted,
-      draft: report.draft,
-      none: report.not_started,
-      modified: report.modified,
-      eligibleTotal: report.eligible_members,
-      eligibleSubmitted: eligible.filter(item => item.status === "submitted").length,
-    };
+    return { total: report.submitted + report.draft, submitted: report.submitted, draft: report.draft, modified: report.modified };
   }
 
-  function voterSearchText(member) {
+    function voterSearchText(member) {
     const ids = new Set();
     for (const ballot of [member.submitted, member.draft]) {
       for (const group of ballot?.groups || []) {
@@ -347,7 +341,7 @@
       }
     }
     const titles = [...ids].map(id => {
-      const work = byID?.get(id);
+      const work = workByID(id);
       return work ? `${work.title} ${work.original_title || ""}` : "";
     }).join(" ");
     return `${member.name} ${titles}`.toLowerCase();
@@ -356,8 +350,7 @@
   function voterRow(member) {
     const status = VOTER_STATUS[member.status] || VOTER_STATUS.none;
     const effective = member.submitted || member.draft;
-    const name = el("div", "ca-voter-name", el("strong", "", member.name),
-      el("span", "ca-voter-tag" + (member.eligible ? " is-eligible" : ""), member.eligible ? "有效提名成员" : "未参与有效提名"));
+    const name = el("div", "ca-voter-name", el("strong", "", member.name));
     name.setAttribute("role", "cell");
     const statusCell = el("div", "ca-voter-status", el("span", "ca-vote-pill " + status.className, status.label));
     if (member.modified) statusCell.append(el("span", "ca-change-flag", "有未提交改动"));
@@ -365,10 +358,11 @@
     const progress = el("div", "ca-voter-progress");
     progress.setAttribute("role", "cell");
     if (effective) {
-      for (let i = 0; i < (data.count || 0); i++) {
+      for (let i = 0; i < (ranking() ? 4 : data.count); i++) {
         const count = (effective.groups?.[i] || []).length;
-        const complete = count >= data.min && count <= data.max;
-        progress.append(el("span", "ca-group-count" + (complete ? " is-complete" : ""), `${letter(i)} ${count}/${data.max}`));
+        const max = ranking() ? data.final_groups[i].length : data.max;
+        const complete = ranking() ? count === max : count >= data.min && count <= max;
+        progress.append(el("span", "ca-group-count" + (complete ? " is-complete" : ""), `${letter(i)} ${ranking() && !count ? (effective.answers?.[i]?.replace(/^i/, "").length || 0) + "次" : count + "/" + max}`));
       }
     } else {
       progress.append(el("span", "admin-muted", "—"));
@@ -399,7 +393,7 @@
     title.id = "ca-voter-dialog-title";
     title.tabIndex = -1;
     dialog.setAttribute("aria-labelledby", title.id);
-    const meta = [member.eligible ? "有效提名成员" : "未参与有效提名"];
+    const meta = [stageLabel() + "投票"];
     if (member.submitted_at) meta.push("提交于 " + formatVoterTime(member.submitted_at));
     dialog.append(el("div", "ca-voter-dialog-head",
       el("div", "", el("span", "ca-eyebrow", "成员选票"), title, note(meta.join(" · "))),
@@ -420,22 +414,25 @@
         ballotsHost.append(el("p", "admin-empty", "该成员尚未开始海选投票，尚未保存任何选择。"));
         return;
       }
-      for (let i = 0; i < (data.count || 0); i++) {
+      for (let i = 0; i < (ranking() ? 4 : data.count); i++) {
         const ids = (ballot.groups?.[i] || []).slice();
-        const works = ids.map(workByID).filter(Boolean).sort((a, b) => a.title.localeCompare(b.title, "zh-CN"));
+        const works = ids.map(workByID);
+        if (!ranking()) works.sort((a, b) => a.title.localeCompare(b.title, "zh-CN"));
         const total = data.groups?.[i]?.length || ids.length;
-        const complete = ids.length >= data.min && ids.length <= data.max;
+        const max = ranking() ? data.final_groups[i].length : data.max;
+        const complete = ranking() ? ids.length === max : ids.length >= data.min && ids.length <= max;
         const group = el("section", "ca-ballot-group");
         group.append(
           el("div", "ca-ballot-group-head", heading(letter(i) + " 组"),
-            el("span", "ca-group-count" + (complete ? " is-complete" : ""), `${ids.length} / ${data.max} 部`)),
-          note(`组内共 ${total} 部 · 规则选择 ${data.min}–${data.max} 部`));
+            el("span", "ca-group-count" + (complete ? " is-complete" : ""), `${ids.length} / ${max} 部`)),
+          note(ranking() ? (complete ? "按分档顺序显示" : `已比较 ${ballot.answers?.[i]?.replace(/^i/, "").length || 0} 次`) : `组内共 ${total} 部 · 规则选择 ${data.min}–${data.max} 部`));
         const list = el("div", "ca-choice-list");
         if (!works.length) list.append(note("本组尚未选择作品。"));
-        for (const work of works) {
+        for (const [position, work] of works.entries()) {
           const sourceLine = sources(work).filter(item => item?.source_id).map(sourceLabel).join(" · ");
           list.append(el("div", "ca-choice-row", cover(work),
             el("div", "ca-choice-copy",
+              ranking() ? badge("SABC"[Math.floor(position / 3)] + " 档") : null,
               el("strong", "", work.title),
               work.original_title && work.original_title !== work.title ? el("small", "", work.original_title) : null,
               sourceLine ? el("small", "", sourceLine) : null)));
@@ -449,8 +446,8 @@
       drawBallot();
     }
     if (member.modified && member.submitted && member.draft) {
-      dialog.append(el("div", "ca-inline-warning", note("该成员提交后又保存了未提交的草稿；实时票数仍按「有效提交」计算。")));
-      for (const [value, label] of [["submitted", "有效提交"], ["draft", "当前草稿"]]) {
+      dialog.append(el("div", "ca-inline-warning", note("该成员提交后又保存了未提交的草稿；实时票数仍按「已提交」计算。")));
+      for (const [value, label] of [["submitted", "已提交"], ["draft", "当前草稿"]]) {
         const btn = el("button", "", label);
         btn.type = "button";
         btn.dataset.mode = value;
@@ -476,9 +473,24 @@
   }
 
   function votersPanel(panel) {
+    const switcher = el("div", "ca-segmented");
+    for (const [stage, label] of [["audition", "海选"], ["voting", "排名"]]) {
+      if (stage === "voting" && ["audition", "qualified"].includes(data.phase)) continue;
+      const tab = button(label, () => {
+        if (votersLoading || stage === voterStage) return;
+        voterStage = stage;
+        voterFilter = "all";
+        voterQuery = "";
+        voterPage = 1;
+        voters = null;
+        refreshVoters();
+      });
+      tab.className = "";
+      tab.setAttribute("aria-pressed", String(stage === voterStage));
+      switcher.append(tab);
+    }
     const makeHead = actions => el("div", "ca-panel-head",
-      el("div", "ca-panel-copy", el("span", "ca-eyebrow", "海选阶段 · 过程观察"), heading("成员投票情况"),
-        note("查看每位成员的海选选票提交状态、选择进度与具体作品；只有「已提交」计入实时票数。")), actions);
+      el("div", "ca-panel-copy", heading("参与记录"), switcher), actions);
     if (!voters) {
       panel.append(makeHead(null));
       if (votersLoading) panel.append(el("div", "ca-loading-state", note("正在读取成员投票数据…")));
@@ -490,37 +502,23 @@
     const refreshButton = button(votersLoading ? "刷新中…" : "刷新选票", refreshVoters);
     refreshButton.disabled = votersLoading;
     const exportLink = el("a", "button compact outline", "导出成员投票 CSV");
-    exportLink.href = endpoint + ".csv?kind=audition_voters";
+    exportLink.href = endpoint + ".csv?kind=" + voterStage + "_voters";
     exportLink.download = "";
     panel.append(makeHead(line(refreshButton, exportLink)));
     if (votersError) panel.append(el("p", "ca-inline-error", votersError));
 
-    const bar = el("div", "ca-progress-bar");
-    bar.setAttribute("role", "img");
-    bar.setAttribute("aria-label", `已提交 ${stats.submitted}，草稿 ${stats.draft}，未开始 ${stats.none}`);
-    if (stats.total > 0) {
-      for (const [key, value] of [["is-submitted", stats.submitted], ["is-draft", stats.draft], ["is-none", stats.none]]) {
-        if (value > 0) {
-          const segment = el("span", key);
-          segment.style.width = `${(value / stats.total) * 100}%`;
-          bar.append(segment);
-        }
-      }
+    const statsRow = el("div", "ca-vote-stats");
+    for (const [key, label] of [["total", "参与人数"], ["submitted", "已提交"], ["draft", "仅草稿"], ["modified", "提交后有改动"]]) {
+      statsRow.append(el("div", "ca-vote-stat is-" + key, el("strong", "", String(stats[key])), el("small", "", label)));
     }
-    const statCards = el("div", "ca-vote-stats",
-      el("div", "ca-vote-stat", el("strong", "", String(stats.submitted), el("span", "", ` / ${stats.total}`)),
-        el("small", "", `有效提名成员已提交 ${stats.eligibleSubmitted} / ${stats.eligibleTotal}`)),
-      el("div", "ca-vote-stat is-draft", el("strong", "", String(stats.draft)), el("small", "", "已保存草稿，尚未计入票数")),
-      el("div", "ca-vote-stat", el("strong", "", String(stats.none)), el("small", "", "已登录成员中尚未保存海选选票")),
-      el("div", "ca-vote-stat is-modified", el("strong", "", String(stats.modified)), el("small", "", "提交后又改动草稿，票数仍按已提交版本")));
-    panel.append(el("div", "ca-vote-overview",
-      el("div", "ca-vote-overview-head", heading("提交进度"), note("海选票数口径：仅已提交的整票计入。")), bar, statCards));
+    panel.append(el("div", "ca-vote-overview", statsRow,
+      note(stageLabel() + "自由参加，保存草稿或提交均算参与，每人只计一次。排名和票数按最近一次提交计算。")));
 
     const filterDefs = [
       ["all", "全部", stats.total],
       ["submitted", "已提交", stats.submitted],
       ["draft", "草稿", stats.draft],
-      ["none", "未开始", stats.none],
+
       ["modified", "有未提交改动", stats.modified],
     ];
     const filterTabs = el("div", "ca-filter-tabs");
@@ -548,30 +546,26 @@
     sort.setAttribute("aria-label", "成员排序方式");
     for (const [value, text] of [["status", "状态优先"], ["name", "按姓名"], ["submitted", "最近提交"]]) sort.append(new Option(text, value));
     sort.value = voterSort;
-    const eligibleToggle = document.createElement("input");
-    eligibleToggle.type = "checkbox";
-    eligibleToggle.checked = voterEligibleOnly;
     const resultCount = el("span", "ca-note ca-voter-result");
     const table = el("div", "ca-voter-table");
     table.setAttribute("role", "table");
     table.setAttribute("aria-label", "成员投票列表");
     const pager = el("div", "admin-pager");
     panel.append(el("div", "ca-voter-toolbar", filterTabs,
-      el("div", "ca-voter-tools", search, sort, el("label", "ca-check-toggle", eligibleToggle, "仅有效提名成员"), resultCount)),
+      el("div", "ca-voter-tools", search, sort, resultCount)),
       table, pager);
     const searchIndex = new Map((voters.voters || []).map(member => [member, voterSearchText(member)]));
     search.addEventListener("input", () => { voterQuery = search.value; voterPage = 1; updateList(); });
     sort.addEventListener("change", () => { voterSort = sort.value; voterPage = 1; updateList(); });
-    eligibleToggle.addEventListener("change", () => { voterEligibleOnly = eligibleToggle.checked; voterPage = 1; updateList(); });
 
     function filteredVoters() {
       const rank = { submitted: 0, draft: 1, none: 2 };
       const needle = voterQuery.trim().toLowerCase();
       const list = (voters.voters || []).filter(member => {
-        if (voterEligibleOnly && !member.eligible) return false;
+        if (member.status === "none") return false;
         if (voterFilter === "submitted" && member.status !== "submitted") return false;
         if (voterFilter === "draft" && member.status !== "draft") return false;
-        if (voterFilter === "none" && member.status !== "none") return false;
+
         if (voterFilter === "modified" && !member.modified) return false;
         if (needle && !(searchIndex.get(member) || "").includes(needle)) return false;
         return true;
@@ -579,7 +573,7 @@
       list.sort((a, b) => {
         if (voterSort === "name") return a.name.localeCompare(b.name, "zh-CN");
         if (voterSort === "submitted") return (b.submitted_at || 0) - (a.submitted_at || 0) || a.name.localeCompare(b.name, "zh-CN");
-        return (rank[a.status] - rank[b.status]) || (Number(b.eligible) - Number(a.eligible)) || a.name.localeCompare(b.name, "zh-CN");
+        return (rank[a.status] - rank[b.status]) || a.name.localeCompare(b.name, "zh-CN");
       });
       return list;
     }
@@ -740,6 +734,15 @@
     return el("div", "ca-work", cover(work), meta);
   }
 
+  function adjustmentWarning(merging) {
+    if (data.phase === "review") return "保留原始提名，按剩余候选重新抽签分组。已有手动互换会重置。";
+    const prefix = merging ? "保留先选作品的编号和组别。" : "";
+    if (data.phase === "audition") return prefix + (merging ? "两部作品的选择合并去重。" : "移除所选作品的得票。") +
+      "保留其他选择和已提交记录，不重新分组。作品数低于下限的选票仍计票，重新提交时需补足。操作不可撤销。";
+    return prefix + (merging ? "同组合并保留较高位置，跨组保留先选作品的位置。" : "") +
+      "受影响组按原顺序补位，可能改变档位和得分。该组未完成的比较需重做，已提交记录和海选历史保留。操作不可撤销。";
+  }
+
   function merge(left, right) {
     const title = document.createElement("input");
     title.name = "title";
@@ -763,8 +766,8 @@
       coverChoices.append(el("label", "ca-work ca-choice", radio, cover(work),
         el("span", "ca-meta", el("strong", "", work.title), note(sourceLabel(work)))));
     }
-    confirmAction("确认合并", "保留来源和原始提名，同一成员只计一次。合并后将重新按提名人数分组。",
-      values => request({ action: "merge", left: left.id, right: right.id, title: String(values.get("title")).trim(),
+    confirmAction("确认合并", adjustmentWarning(true),
+      values => request({ action: "merge", adjust: data.phase !== "review", left: left.id, right: right.id, title: String(values.get("title")).trim(),
         cover_id: Number(values.get("cover_id")) }, "已合并作品并更新分组。"),
       el("div", "ca-stack", el("label", "ca-field", "展示名称", title), pickTitle, heading("选择封面"), coverChoices));
   }
@@ -803,6 +806,13 @@
   }
 
   function candidatePanel(panel) {
+    const live = data.phase !== "review";
+    const finals = live && data.phase !== "audition";
+    const pool = finals ? finalPool() : candidates;
+    const groupOf = new Map();
+    (finals ? data.final_groups : data.groups).forEach((group, i) => group.forEach(id => groupOf.set(id, i)));
+    if (live) panel.append(heading(finals ? "排名作品调整" : "海选作品调整"),
+      note(finals ? "海选档案保留。每组至少留 10 部，确保四档都有作品。" : "保留现有分组，每组至少留 " + Math.max(48 / data.count, data.max) + " 部。"));
     const matches = data.suggestions || [];
     const preview = el("div", "ca-stack ca-check");
     function showPair() {
@@ -824,7 +834,7 @@
     if (matches.length) {
       showPair();
       panel.append(preview);
-    } else panel.append(note("没有待核对的疑似重复项。可在候选名单中手动合并。"));
+    } else if (!live) panel.append(note("没有待核对的疑似重复项。可在候选名单中手动合并。"));
     if (!candidates.length) return;
     const search = document.createElement("input");
     search.type = "search";
@@ -869,9 +879,10 @@
     const list = el("div", "ca-pair ca-list");
     const count = badge("");
     const empty = note("没有匹配的作品。");
-    const rows = candidates.map(work => {
+    const rows = pool.map(work => {
       const item = el("div", "ca-entry", picker.checkbox(work), workCard(work));
-      if (sources(work).length > 1) {
+      if (live) item.querySelector(".ca-meta").prepend(badge(letter(groupOf.get(work.id)) + " 组 · #" + work.id));
+      if (!live && sources(work).length > 1) {
         const split = button("撤销合并", () => confirmAction("撤销合并",
           "将《" + work.title + "》拆回全部原始条目，并按独立提名人数重新分组。",
           () => request({ action: "split", left: work.id }, "已恢复原始条目并更新分组。")));
@@ -879,7 +890,7 @@
         item.append(split);
       }
       list.append(item);
-      const keys = [work, ...sources(work)].flatMap(w => [w.title, w.original_title, sourceLabel(w)]);
+      const keys = [work, ...sources(work)].flatMap(w => [w.title, w.original_title, sourceLabel(w), "#" + work.id, letter(groupOf.get(work.id)) + "组"]);
       return { item, index: keys.join(" ").toLowerCase() };
     });
     function filter() {
@@ -890,12 +901,12 @@
         row.item.hidden = !row.index.includes(needle);
         if (!row.item.hidden) visible++;
       }
-      count.textContent = visible + " / " + candidates.length;
+      count.textContent = visible + " / " + pool.length;
       empty.hidden = !!visible;
     }
     search.addEventListener("input", filter);
     filter();
-    panel.append(el("div", "ca-between", line(heading("候选名单"), count), search), list, empty, picker.dock);
+    panel.append(el("div", "ca-between", line(heading(live ? "本轮作品" : "候选名单"), count), search), list, empty, picker.dock);
   }
 
   function deleteSelected(selected) {
@@ -906,8 +917,8 @@
         el("small", "", sources(work).map(sourceLabel).join(" / ") + " · " + work.nominations + " 人提名")));
     }
     confirmAction("删除所选候选",
-      `将从本届候选名单中删除以下 ${selected.length} 部作品，并按剩余候选重新计算签号和分组。已有手动互换会重置；原始提名记录保留。`,
-      () => request({ action: "delete", ids: selected.map(work => work.id) },
+      `将从本轮删除以下 ${selected.length} 部作品。` + adjustmentWarning(false),
+      () => request({ action: "delete", adjust: data.phase !== "review", ids: selected.map(work => work.id) },
         `已删除 ${selected.length} 部候选，并更新分组。`), list);
   }
 
@@ -1022,10 +1033,10 @@
       origins.set(row.id, "海选 " + letter(i) + " 组 · 第 " + row.rank + " 名");
     }));
     panel.append(el("div", "ca-panel-head",
-      el("div", "ca-panel-copy", el("span", "ca-eyebrow", "正式阶段"), heading("正式分组"),
-        note("每组 12 部，从各海选组按组内名次轮转分配。每人完成四组后提交，每组 S、A、B、C 各 3 部。"))),
-      groupGrid(data.final_groups || [], id => el("div", "ca-row", cover(byID.get(id)),
-        el("span", "", byID.get(id).title, el("small", "admin-sub", origins.get(id))))));
+      el("div", "ca-panel-copy", el("span", "ca-eyebrow", "排名阶段"), heading("排名分组"),
+        note("完成四组后提交。每档最多 3 部，比较结束后可拖动封面交换档位。"))),
+      groupGrid(data.final_groups || [], id => el("div", "ca-row", cover(finalByID(id)),
+        el("span", "", finalByID(id).title, el("small", "admin-sub", origins.get(id))))));
   }
 
   function awardsPanel(panel) {
@@ -1040,8 +1051,8 @@
       nomination: ["提名中", "截止提名并整理", "freeze", "按当前各单项原始提名聚合生成候选名单。截止后成员将无法修改单项奖提名。"],
       review: ["候选整理中", "开放单项奖海选", "open_audition", "开放海选后将锁定单项候选列表，成员可按单项选出晋级决赛名单。"],
       audition: ["海选中", "截止单项奖海选", "close_audition", "停止接收单项奖海选选票，按票数截取各单项晋级决赛名单。"],
-      qualified: ["海选已截止", "开放正式投票", "open_voting", "各单项入围名单已确定，成员可进行两两对比排序投票。"],
-      voting: ["正式投票中", "截止正式投票", "close_voting", "停止接收单项奖正式选票，冻结最终积分排名。"],
+      qualified: ["海选已截止", "开放排名投票", "open_voting", "各单项入围名单已确定，成员可进行两两对比排序投票。"],
+      voting: ["排名投票中", "截止排名投票", "close_voting", "停止接收单项奖排名选票，冻结最终积分排名。"],
       closed: ["结果待公布", "公布单项奖结果", "publish", "将向全站成员公布年度单项奖最终榜单与得分。"],
       published: ["结果已公布"],
     };
@@ -1090,7 +1101,7 @@
         heading(`年度单项奖管理 · ${acStateLabel}`),
         note(awardsData
           ? `原始提名 ${awardsData.totals.members} 人 / ${awardsData.totals.entries} 条` +
-            (ac ? ` · 海选有效票 ${ac.audition_ballots || 0} 张 · 正式票 ${ac.voting_ballots || 0} 张` : "")
+            (ac ? ` · 海选提交 ${ac.audition_ballots || 0} 人 · 排名提交 ${ac.voting_ballots || 0} 人` : "")
           : "管理五个年度单项奖的提名、海选与对比投票阶段。")),
       actionBar));
 
@@ -1388,7 +1399,7 @@
     panel.append(el("div", "ca-between", heading(title), download("voting")),
       note("S、A、B、C 每票分别计 4、3、2、1 分。同分依次比较 S、A、B 票数，仍相同则并列。"));
     if (!data.voting_ballots || !results.length) {
-      panel.append(el("p", "admin-empty", "暂无有效正式选票。"));
+      panel.append(el("p", "admin-empty", "暂无排名提交记录。"));
       return;
     }
     panel.append(line(badge("前 12 名共 " + topCount + " 部"),
@@ -1408,7 +1419,15 @@
         ...[row.points, row.s, row.a, row.b, row.c].map(n => el("td", "admin-num", n))));
     }
     table.append(el("thead", "", head), rows);
-    panel.append(el("div", "admin-table-wrap", table));
+    const search = document.createElement("input");
+    search.type = "search";
+    search.placeholder = "搜索排名作品";
+    search.setAttribute("aria-label", search.placeholder);
+    search.oninput = () => {
+      const q = search.value.trim().toLowerCase();
+      [...rows.rows].forEach(row => { row.hidden = !row.cells[1].textContent.toLowerCase().includes(q); });
+    };
+    panel.append(search, el("div", "admin-table-wrap ca-results-scroll", table));
   }
 
   initArchive();

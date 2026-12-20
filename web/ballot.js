@@ -175,7 +175,7 @@
     const path = "/" + stage;
     const endpoint = "/api" + path;
     const voting = stage === "voting";
-    const name = voting ? "正式投票" : "海选";
+    const name = voting ? "排名投票" : "海选";
     const active = () => location.pathname === path;
     let data, draft, works, current, picks;
     let loading = false, saving = false, submitting = false, issue, dirty = false;
@@ -256,7 +256,7 @@
     }
     function complete(i) {
       const n = draft.groups[i].length;
-      return voting ? n === 12 : n >= data.min && n <= data.max;
+      return voting ? n === data.groups[i].length : n >= data.min && n <= data.max;
     }
     function ready() {
       return draft.groups.every((_, i) => complete(i));
@@ -281,7 +281,7 @@
       }
       status.classList.toggle("bl-error", !!issue);
       if (issue) {
-        const conflict = [401,403,409,410].includes(issue.status);
+        const conflict = [400,401,403,409,410].includes(issue.status);
         status.replaceChildren(document.createTextNode((conflict ? "选票或阶段已变化。" : "操作未完成。") + issue.message + " "),
           button(conflict ? "重新读取" : "重试", async () => {
             if (conflict) {
@@ -300,12 +300,12 @@
           label === "已提交" ? "修改已保存，重新提交后替换原票" : "✓ 草稿已同步 · 提交后计票";
       }
       next.hidden = !complete(current) || isReady;
-      send.textContent = unchanged ? "已提交" : data.submitted ? "重新提交整票" : "提交" + name + "选票";
+      send.textContent = unchanged ? "已提交" : data.submitted ? "重新提交整票" : "提交" + (voting ? "排名" : "海选") + "选票";
       send.disabled = !isReady || !!unchanged || dirty || saving || submitting || !!issue;
     }
     async function submit() {
       if (send.disabled || !active()) return;
-      const msg = data.submitted ? "确认用本次选择替换已提交的整张选票？" : "确认提交全部 " + data.groups.length + " 组" + name + "选票？";
+      const msg = data.submitted ? "确认用本次选择替换已提交的整张选票？" : "确认提交全部 " + data.groups.length + " 组" + (voting ? "排名" : "海选") + "选票？";
       if (!await confirmAction(root, msg, "提交") || !active()) return;
       submitting = true;
       update();
@@ -400,6 +400,28 @@
       refresh();
     }
 
+    function enableSwaps(list, ids) {
+      const cards = [...list.querySelectorAll(".bl-title")];
+      const handles = cards.map((card, i) => {
+        const image = card.querySelector(".bl-cover");
+        const handle = el("button", "bl-move");
+        handle.type = "button";
+        handle.setAttribute("aria-label", "交换《" + works.get(ids[i]).title + "》的位置");
+        image.replaceWith(handle);
+        handle.append(image);
+        return handle;
+      });
+      bindTierSwaps(cards, handles, (from, index) => {
+        if (submitting || issue) return;
+        [ids[from], ids[index]] = [ids[index], ids[from]];
+        const answer = draft.answers[current];
+        if (answer !== "adjusted" && !answer.endsWith("!")) draft.answers[current] += "!";
+        drawVoting();
+        changed();
+        area.querySelectorAll(".bl-move")[index]?.focus({ preventScroll: true });
+      });
+    }
+
     function shelf(ids, provisional = false, comparing = new Set()) {
       const list = el("div", "bl-shelf");
       tiers.forEach((grade, index) => {
@@ -424,6 +446,7 @@
       if (provisional && comparing.size) {
         board.append(note("已定位的作品会随新作品进入而重新分档。底部标线代表当前的比较对象。"));
       }
+      if (!provisional) enableSwaps(list, ids);
       board.append(list);
       return board;
     }
@@ -435,7 +458,9 @@
       const i = current;
       const group = data.groups[i];
       const answers = draft.answers[i];
-      const { blocks, pair, compared } = replay(group.map(work => work.id), answers);
+      const adjusted = answers === "adjusted";
+      const manual = answers.endsWith("!");
+      const { blocks, pair, compared } = adjusted ? { blocks: [] } : replay(group.map(work => work.id), answers.replace(/!$/, ""));
       const count = comparisonCount(answers);
       const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
       const oldBoard = area.querySelector('.bl-board[data-group="' + i + '"]');
@@ -464,10 +489,19 @@
         }
       }
       const undo = button("↶ 撤销上一步", () => undoNow?.());
-      undo.disabled = !count;
+      undo.disabled = !count || adjusted;
+      undo.hidden = adjusted;
+      if (manual) undo.textContent = "恢复比较结果";
       undoNow = () => {
         const latest = draft.answers[i];
-        if (!comparisonCount(latest) || submitting || !active()) return;
+        if (adjusted || !comparisonCount(latest) || submitting || !active()) return;
+        if (manual) {
+          draft.answers[i] = latest.slice(0, -1);
+          draft.groups[i] = distribute(blocks, picks[i]).ids;
+          drawVoting();
+          changed();
+          return;
+        }
         if (picks[i].length) picks[i].pop();
         else draft.answers[i] = latest.slice(0, -1);
         draft.groups[i] = [];
@@ -481,6 +515,7 @@
           if (distribute(blocks, []).left) {
             tools.append(button("重分并列作品", () => {
               draft.groups[i] = [];
+              draft.answers[i] = answers.replace(/!$/, "");
               picks[i] = [];
               drawVoting();
               changed();
@@ -494,7 +529,7 @@
             drawVoting();
             changed();
           }));
-          area.replaceChildren(el("div", "bl-row", note("本组已完成 · 每档 3 部，共 30 分"), tools), shelf(draft.groups[i]));
+          area.replaceChildren(el("div", "bl-row", note("拖动封面或依次点选两张封面交换位置，可跨档调整。提交后计票。"), tools), shelf(draft.groups[i]));
         } else if (tie.left) {
           const pool = el("div", "bl-grid");
           for (const id of tie.left) {

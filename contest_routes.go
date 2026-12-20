@@ -8,7 +8,7 @@ import (
 	"slices"
 )
 
-//go:embed web/ballot.css web/ballot.js web/contest-admin.css web/contest-admin.js
+//go:embed web/ballot.css web/tier-swaps.js web/ballot.js web/contest-admin.css web/contest-admin.js
 var contestAssets embed.FS
 
 func (a *app) registerContest() {
@@ -16,7 +16,7 @@ func (a *app) registerContest() {
 	if err != nil {
 		panic(err)
 	}
-	for _, name := range []string{"ballot.css", "ballot.js", "contest-admin.css", "contest-admin.js"} {
+	for _, name := range []string{"ballot.css", "tier-swaps.js", "ballot.js", "contest-admin.css", "contest-admin.js"} {
 		a.mux.Handle("GET /"+name, http.FileServerFS(assets))
 	}
 	a.mux.HandleFunc("GET /api/admin/contest", a.contestAdmin)
@@ -56,7 +56,7 @@ func (a *app) currentStages(ctx context.Context) ([]eventStage, string, error) {
 	case "qualified", "voting", "closed", "published":
 		stages[1].State = "已截止"
 		stages[1].Description = "海选已结束，48 部作品晋级。"
-		stages[2].Description = "48 部作品已分为四组，请等待正式投票开放。"
+		stages[2].Description = "晋级作品已分为四组，请等待排名投票开放。"
 		switch phase {
 		case "voting":
 			stages[2].Open = true
@@ -64,7 +64,7 @@ func (a *app) currentStages(ctx context.Context) ([]eventStage, string, error) {
 			stages[2].Description = "两两比较，完成四组作品的 S、A、B、C 分档。"
 		case "closed":
 			stages[2].State = "已截止"
-			stages[2].Description = "正式投票已结束，结果将在核对后公布。"
+			stages[2].Description = "排名投票已结束，结果将在核对后公布。"
 		case "published":
 			stages[2].State = "已公布"
 			stages[2].Description = "查看十二盐器入选作品、完整排名及各档票数。"
@@ -82,9 +82,9 @@ func stageLead(phase string) (string, string, string) {
 	case "qualified":
 		return "海选已截止，48 部作品晋级。", "/audition", "查看海选状态"
 	case "voting":
-		return "正式投票已开放，完成四组作品的两两比较。", "/voting", "进入投票"
+		return "排名投票已开放，完成四组作品的两两比较。", "/voting", "进入投票"
 	case "closed":
-		return "正式投票已截止，等待公布结果。", "/voting", "查看投票状态"
+		return "排名投票已截止，等待公布结果。", "/voting", "查看投票状态"
 	case "published":
 		return "十二盐器最终排名已公布。", "/voting", "查看总榜"
 	default:

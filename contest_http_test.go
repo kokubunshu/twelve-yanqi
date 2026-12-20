@@ -497,9 +497,9 @@ func TestContestAdminVoterReport(t *testing.T) {
 		t.Fatalf("unexpected admin member report: %+v", admin)
 	}
 
-	csvBody := c.csv("admin", contestAdminURL+".csv?kind=audition_voters", 7)
-	if !strings.Contains(csvBody, "成员,有效提名成员,状态,提交时间,有未提交改动,A组选择,B组选择") ||
-		!strings.Contains(csvBody, "first,是,已提交") || !strings.Contains(csvBody, "'=7+7") {
+	csvBody := c.csv("admin", contestAdminURL+".csv?kind=audition_voters", 2)
+	if !strings.Contains(csvBody, "成员,状态,提交时间,有未提交改动,A组选择,B组选择") ||
+		!strings.Contains(csvBody, "first,已提交") || !strings.Contains(csvBody, "'=7+7") {
 		t.Fatalf("unexpected voter CSV: %.500s", csvBody)
 	}
 }
