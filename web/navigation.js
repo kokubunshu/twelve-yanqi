@@ -4,7 +4,7 @@
   const views = new Map(
     Array.from(document.querySelectorAll(".workspace > [data-view]"), (view) => [view.dataset.view, view]),
   );
-  const navLinks = document.querySelectorAll(".site-nav a");
+  const navLinks = document.querySelectorAll(".site-nav a, .nav-awards");
   const viewOrder = Array.from(views.values());
   let activeView = views.get(location.pathname);
 
