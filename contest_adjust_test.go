@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -86,5 +87,56 @@ func TestManualTierSwaps(t *testing.T) {
 	group := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 	if checkComparison(group, "i1!", group) || checkComparison(group, "i"+strings.Repeat("3", 11)+"!", append(group[:11:11], 1)) {
 		t.Fatal("incomplete or duplicate swap")
+	}
+}
+
+func TestAutomaticCountingAndReview(t *testing.T) {
+	c, b := prepareRanking(t)
+	ctx := context.Background()
+	db := c.app.db
+	if _, err := db.Exec("UPDATE contest_ballots SET submitted=NULL,submitted_at=NULL WHERE stage='voting'"); err != nil {
+		t.Fatal(err)
+	}
+	c.call("first", "PUT", "/api/voting/draft", ballot{Groups: make([][]int64, 4), Answers: []string{"i1", "i", "i", "i"}}, 200, nil)
+	for range 2 {
+		if err := countSavedBallots(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.admin("", nil).VotingBallots != 1 {
+		t.Fatal("backfill must only count complete ballots")
+	}
+	b.Groups[0][0], b.Groups[0][11] = b.Groups[0][11], b.Groups[0][0]
+	c.call("admin", "PUT", "/api/voting/draft", map[string]any{"revision": 1, "groups": b.Groups, "answers": b.Answers}, 200, nil)
+	var view ballotView
+	c.call("admin", "GET", "/api/voting", nil, 200, &view)
+	if !slices.Equal(view.Submitted.Groups[0], b.Groups[0]) {
+		t.Fatal("missing automatic replacement")
+	}
+	c.admin("close_voting", nil)
+	c.call("admin", "POST", contestAdminURL, map[string]any{"revision": c.revision, "action": "publish"}, 409, nil)
+	c.call("admin", "PUT", "/api/voting/draft", b, 409, nil)
+	c.admin("publish", nil)
+}
+
+func TestEditionReview(t *testing.T) {
+	c := newContestTestClient(t, 5)
+	c.admin("", nil)
+	c.admin("freeze", nil)
+	state := c.admin("open_audition", nil)
+	picks := [][]int64{state.Groups[0][:10], state.Groups[1][:10]}
+	c.call("first", "PUT", "/api/audition/draft", ballot{Groups: picks}, 200, nil)
+	state = c.admin("close_audition", nil)
+	c.call("admin", "POST", contestAdminURL, map[string]any{"revision": c.revision, "action": "open_voting"}, 409, nil)
+	state = c.admin("merge", map[string]any{"adjust": true, "left": state.FinalGroups[0][0], "right": state.FinalGroups[1][0]})
+	if len(state.FinalCandidates) != 47 || len(state.Candidates) != 53 || state.Phase != "qualified" {
+		t.Fatal("bad review roster")
+	}
+	c.admin("open_voting", nil)
+	for _, pair := range [][2]string{{"纯白交响曲", "纯白交响曲 SANA EDITION"}, {"夏日口袋", "夏日口袋 REFLECTION BLUE"}, {"作品A", "作品A FD"}, {"Little Busters!", "Little Busters! EX"}} {
+		pool := []contestant{{catalogWork: catalogWork{ID: 1, Title: pair[0]}}, {catalogWork: catalogWork{ID: 2, Title: pair[1]}}}
+		if len(appendVariantPairs(nil, pool, nil)) != 1 {
+			t.Fatal(pair)
+		}
 	}
 }

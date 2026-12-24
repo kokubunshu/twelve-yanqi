@@ -183,7 +183,7 @@ func TestAwardsFlowLimitsCharacterAndAdmin(t *testing.T) {
 	if err := json.Unmarshal(audViewRes.Body.Bytes(), &audView); err != nil {
 		t.Fatal(err)
 	}
-	audSubmitRes := req(http.MethodPost, "/api/awards/audition/submit", memberToken, cfg.publicOrigin, map[string]any{
+	audSubmitRes := req(http.MethodPut, "/api/awards/audition/draft", memberToken, cfg.publicOrigin, map[string]any{
 		"revision": 0,
 		"categories": map[string][]int64{
 			"music":     {audView.Candidates["music"][0].ID, audView.Candidates["music"][1].ID},
@@ -218,7 +218,7 @@ func TestAwardsFlowLimitsCharacterAndAdmin(t *testing.T) {
 	if len(charCands) != 2 {
 		t.Fatalf("expected 2 character finalists, got %d", len(charCands))
 	}
-	voteSubmitRes := req(http.MethodPost, "/api/awards/voting/submit", memberToken, cfg.publicOrigin, map[string]any{
+	voteSubmitRes := req(http.MethodPut, "/api/awards/voting/draft", memberToken, cfg.publicOrigin, map[string]any{
 		"revision": 0,
 		"categories": map[string]any{
 			"character": map[string]any{

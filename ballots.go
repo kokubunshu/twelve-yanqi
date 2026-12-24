@@ -143,8 +143,7 @@ func (c contestState) validateBallot(stage string, memberID int64, b ballot, sub
 	return nil
 }
 
-// Auto-save changes only draft. A complete resubmission atomically replaces
-// the effective ballot, even when prior edits were abandoned on another device.
+// Incomplete saves retain the last complete vote. Both versions share a revision.
 func saveBallot(ctx context.Context, tx *sql.Tx, stage string, memberID int64, b ballot, revision int, submit bool) error {
 	raw, err := json.Marshal(b)
 	if err != nil {
@@ -209,10 +208,11 @@ func (a *app) ballotHandler(stage string) http.HandlerFunc {
 						}
 					}
 					if err == nil {
+						submit = submit || c.validateBallot(stage, member.ID, input.ballot, true) == nil
 						err = saveBallot(ctx, tx, stage, member.ID, input.ballot, input.Revision, submit)
 					}
 				}
-				result = map[string]int{"revision": input.Revision + 1}
+				result = map[string]any{"revision": input.Revision + 1, "counted": submit}
 			} else {
 				result, err = c.view(ctx, tx, stage, member.ID)
 			}
@@ -226,4 +226,47 @@ func (a *app) ballotHandler(stage string) http.HandlerFunc {
 		}
 		writeCatalogJSON(w, 200, result)
 	}
+}
+
+// Promote only previously uncounted, complete ballots in the open round.
+// Never replace a prior explicit submission or rewrite a closed round.
+func countSavedBallots(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	c, err := readContest(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if c.Phase != "audition" && c.Phase != "voting" {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT member_id,draft FROM contest_ballots WHERE stage=? AND submitted IS NULL", c.Phase)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		var raw string
+		if err = rows.Scan(&id, &raw); err != nil {
+			return err
+		}
+		var b ballot
+		if json.Unmarshal([]byte(raw), &b) == nil && c.validateBallot(c.Phase, id, b, true) == nil {
+			ids = append(ids, id)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err = tx.ExecContext(ctx, "UPDATE contest_ballots SET submitted=draft,submitted_at=unixepoch() WHERE stage=? AND member_id=? AND submitted IS NULL", c.Phase, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

@@ -75,6 +75,21 @@ func (c *contestState) change(ctx context.Context, tx *sql.Tx, cmd adminAction) 
 	if c.Revision != cmd.Revision {
 		return conflict("活动已更新，请刷新后重试。")
 	}
+	if (c.Phase == "qualified" && cmd.Action == "open_voting" || c.Phase == "closed" && cmd.Action == "publish") && !cmd.Reviewed {
+		return conflict("请先核对本轮名单，再确认结束整理期。")
+	}
+	if cmd.Action == "ignore" && (c.Phase == "qualified" || c.Phase == "voting" || c.Phase == "closed") {
+		if err := c.suggestions(ctx, tx); err != nil {
+			return err
+		}
+		for _, p := range c.Suggestions {
+			if p.Left == cmd.Left && p.Right == cmd.Right {
+				c.Ignored = append(c.Ignored, p)
+				return nil
+			}
+		}
+		return invalid("请重新读取待核对作品。")
+	}
 	switch cmd.Action {
 	case "freeze":
 		if c.Phase != "nomination" {
@@ -115,6 +130,7 @@ func (c *contestState) change(ctx context.Context, tx *sql.Tx, cmd adminAction) 
 		if c.AuditionBallots == 0 || len(c.FinalGroups) != 4 {
 			return invalid("海选还没有完整选票或晋级作品不足。")
 		}
+		c.Ignored = nil
 		c.Phase = "qualified"
 	case "open_voting":
 		if c.Phase != "qualified" {
@@ -131,6 +147,7 @@ func (c *contestState) change(ctx context.Context, tx *sql.Tx, cmd adminAction) 
 		if c.VotingBallots == 0 || len(c.Results) < 40 {
 			return invalid("排名投票还没有完整选票。")
 		}
+		c.Ignored = nil
 		c.Phase = "closed"
 	case "publish":
 		if c.Phase != "closed" {
@@ -164,7 +181,7 @@ func (a *app) contestAdmin(w http.ResponseWriter, r *http.Request) {
 			err = c.save(ctx, tx)
 		}
 	}
-	if err == nil && c.Phase == "review" {
+	if err == nil && (c.Phase == "review" || c.Phase == "qualified" || c.Phase == "voting" || c.Phase == "closed") {
 		err = c.suggestions(ctx, tx)
 	}
 	if err == nil {

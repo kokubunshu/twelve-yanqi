@@ -86,6 +86,7 @@ type contestState struct {
 }
 
 type adminAction struct {
+	Reviewed bool    `json:"reviewed"`
 	Adjust   bool    `json:"adjust"`
 	Action   string  `json:"action"`
 	Revision int     `json:"revision"`
@@ -258,7 +259,15 @@ func (c *contestState) suggestions(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	c.Suggestions = nil
-	for _, pair := range suggestPairs(c.Candidates, details) {
+	pool := c.Candidates
+	if c.Phase != "review" {
+		pool = c.rankingPool()
+	}
+	pairs := suggestPairs(pool, details)
+	if c.Phase != "review" {
+		pairs = appendVariantPairs(pairs, pool, details)
+	}
+	for _, pair := range pairs {
 		if !slices.ContainsFunc(c.Ignored, func(ig pairing) bool {
 			return (ig.Left == pair.Left && ig.Right == pair.Right) || (ig.Left == pair.Right && ig.Right == pair.Left)
 		}) {
@@ -380,4 +389,23 @@ func mergeCandidate(left *contestant, right contestant, cmd adminAction) error {
 	}
 	left.Title = title
 	return nil
+}
+
+func (c contestState) rankingPool() []contestant {
+	if len(c.FinalCandidates) > 0 {
+		return c.FinalCandidates
+	}
+	ids := map[int64]bool{}
+	for _, g := range c.FinalGroups {
+		for _, id := range g {
+			ids[id] = true
+		}
+	}
+	var pool []contestant
+	for _, w := range c.Candidates {
+		if ids[w.ID] {
+			pool = append(pool, w)
+		}
+	}
+	return pool
 }

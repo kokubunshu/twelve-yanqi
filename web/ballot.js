@@ -178,9 +178,9 @@
     const name = voting ? "排名投票" : "海选";
     const active = () => location.pathname === path;
     let data, draft, works, current, picks;
-    let loading = false, saving = false, submitting = false, issue, dirty = false;
+    let loading = false, saving = false, issue, dirty = false;
     let timer, answerNow, undoNow, questionTransition;
-    let tabs, area, status, next, send;
+    let tabs, area, status, next, sync;
     root.classList.add("bl");
 
     function cancelQuestionTransition() {
@@ -192,7 +192,7 @@
       cancelQuestionTransition();
       clearInterval(timer);
       answerNow = undoNow = null;
-      if (loading || saving || submitting) return;
+      if (loading || saving) return;
       loading = true;
       root.replaceChildren(note("正在读取" + name + "…"));
       try {
@@ -205,7 +205,7 @@
         }
         if (data.phase !== stage) {
           const ended = (voting ? ["closed"] : ["qualified","voting","closed","published"]).includes(data.phase);
-          const message = ended ? (data.submitted ? "已收到你的完整选票。" : "你没有提交有效选票。") : "请留意活动中控的开放通知。";
+          const message = ended ? (data.submitted ? "已收到你的完整选票。" : "本轮没有完整选票。") : "请留意活动中控的开放通知。";
           root.replaceChildren(el("div", "bl-box", el("h2", "", name + (ended ? "已截止" : "暂未开放")), note(message),
             button("刷新状态", load)));
           return;
@@ -231,13 +231,15 @@
 
     // Serialize writes, coalescing clicks while the previous save is in flight.
     async function save() {
-      if (saving || submitting || issue) return;
+      if (saving || issue) return;
       saving = true;
       try {
         while (dirty) {
           dirty = false;
           update();
-          const saved = await request(endpoint + "/draft", "PUT", { ...draft, revision: data.revision });
+          const snapshot = structuredClone(draft);
+          const saved = await request(endpoint + "/draft", "PUT", { ...snapshot, revision: data.revision });
+          if (saved.counted) data.submitted = snapshot;
           data.revision = saved.revision;
         }
       } catch (err) {
@@ -264,14 +266,14 @@
     function sameVote() {
       return data.submitted && draft.groups.every((ids, i) => {
         const prior = data.submitted.groups[i];
-        return prior.length === ids.length && ids.every((id, j) =>
+        return (prior || []).length === ids.length && ids.every((id, j) =>
           voting ? prior[j] === id : prior.includes(id));
       });
     }
     function update() {
       const isReady = ready();
       const unchanged = sameVote();
-      const label = data.submitted ? "已提交" : "草稿";
+
       for (const [i, tab] of Array.from(tabs.children).entries()) {
         const valid = complete(i);
         const progress = voting ? (valid ? "已分档" : comparisonCount(draft.answers[i]) + " 次") :
@@ -294,32 +296,14 @@
             }
           }));
       } else {
-        status.textContent = submitting ? "正在提交整票…" : saving || dirty ? "正在保存…" :
-          picks[current].length && !complete(current) ? "✓ 并列分配进度已保存" :
-          unchanged ? "✓ 已提交 · 截止前可修改" :
-          label === "已提交" ? "修改已保存，重新提交后替换原票" : "✓ 草稿已同步 · 提交后计票";
+        status.textContent = saving || dirty ? "正在自动保存…" :
+          unchanged ? "✓ 已自动计票 · 截止前可修改" :
+          isReady ? "保留了上次计票结果。另有旧版草稿，可使用当前选择。" :
+          data.submitted ? "进度已保存 · 暂按上次完整选票计票，完成全部分组后自动更新" :
+          "进度已保存 · 完成全部分组后自动计票，无需提交";
       }
       next.hidden = !complete(current) || isReady;
-      send.textContent = unchanged ? "已提交" : data.submitted ? "重新提交整票" : "提交" + (voting ? "排名" : "海选") + "选票";
-      send.disabled = !isReady || !!unchanged || dirty || saving || submitting || !!issue;
-    }
-    async function submit() {
-      if (send.disabled || !active()) return;
-      const msg = data.submitted ? "确认用本次选择替换已提交的整张选票？" : "确认提交全部 " + data.groups.length + " 组" + (voting ? "排名" : "海选") + "选票？";
-      if (!await confirmAction(root, msg, "提交") || !active()) return;
-      submitting = true;
-      update();
-      area.inert = tabs.inert = true;
-      try {
-        const saved = await request(endpoint + "/submit", "POST", { ...draft, revision: data.revision });
-        data.revision = saved.revision;
-        data.submitted = structuredClone(draft);
-      } catch (err) {
-        issue = err;
-      } finally {
-        submitting = area.inert = tabs.inert = false;
-        update();
-      }
+      sync.hidden = !isReady || unchanged || saving || dirty || !!issue;
     }
     function render() {
       tabs = el("div", "bl-tabs");
@@ -339,12 +323,11 @@
           if (!complete(i)) return switchTo(i);
         }
       }, "button outline");
-      send = button("", submit, "button");
-      root.replaceChildren(tabs, area, el("div", "bl-dock", status, next, send));
+      sync = button("使用当前选择", changed);
+      root.replaceChildren(tabs, area, el("div", "bl-dock", status, next, sync));
       switchTo(current, false);
     }
     function switchTo(i, scroll = true) {
-      if (submitting) return;
       current = i;
       update();
       if (voting) drawVoting();
@@ -383,7 +366,6 @@
       }
       for (const work of group) {
         const check = button(cover(work), () => {
-          if (submitting) return;
           const index = selected.indexOf(work.id);
           if (index >= 0) selected.splice(index, 1);
           else if (selected.length < data.max) selected.push(work.id);
@@ -412,7 +394,7 @@
         return handle;
       });
       bindTierSwaps(cards, handles, (from, index) => {
-        if (submitting || issue) return;
+        if (issue) return;
         [ids[from], ids[index]] = [ids[index], ids[from]];
         const answer = draft.answers[current];
         if (answer !== "adjusted" && !answer.endsWith("!")) draft.answers[current] += "!";
@@ -494,7 +476,7 @@
       if (manual) undo.textContent = "恢复比较结果";
       undoNow = () => {
         const latest = draft.answers[i];
-        if (adjusted || !comparisonCount(latest) || submitting || !active()) return;
+        if (adjusted || !comparisonCount(latest) || !active()) return;
         if (manual) {
           draft.answers[i] = latest.slice(0, -1);
           draft.groups[i] = distribute(blocks, picks[i]).ids;
@@ -522,14 +504,14 @@
             }));
           }
           tools.append(button("本组重新比较", async () => {
-            if (!await confirmAction(root, "将清空本组比较记录，其他组和已提交的选票不受影响。", "重新比较")) return;
+            if (!await confirmAction(root, "将清空本组比较记录，其他组和已计票的选票不受影响。", "重新比较")) return;
             draft.groups[i] = [];
             draft.answers[i] = insertionPrefix;
             picks[i] = [];
             drawVoting();
             changed();
           }));
-          area.replaceChildren(el("div", "bl-row", note("拖动封面或依次点选两张封面交换位置，可跨档调整。提交后计票。"), tools), shelf(draft.groups[i]));
+          area.replaceChildren(el("div", "bl-row", note("拖动封面或依次点选两张封面交换位置，可跨档调整。完成全部分组后自动计票。"), tools), shelf(draft.groups[i]));
         } else if (tie.left) {
           const pool = el("div", "bl-grid");
           for (const id of tie.left) {
@@ -558,7 +540,7 @@
       const choices = [];
       const counter = el("span", "", "10 秒");
       answerNow = answer => {
-        if (submitting || !compare.isConnected || draft.answers[i] !== answers || current !== i || !active()) return;
+        if (!compare.isConnected || draft.answers[i] !== answers || current !== i || !active()) return;
         clearInterval(timer);
         answerNow = null;
         draft.answers[i] += answer;
@@ -636,7 +618,7 @@
 
     if (voting) document.addEventListener("keydown", event => {
       if (!active() || event.repeat || event.defaultPrevented || event.altKey ||
-          event.ctrlKey || event.metaKey || event.shiftKey || submitting ||
+          event.ctrlKey || event.metaKey || event.shiftKey ||
           event.target.closest("input,textarea,select,[contenteditable=true]") || document.querySelector("dialog:modal")) return;
       const key = { "1":"1", "2":"2", "3":"3", ArrowLeft:"1", ArrowRight:"2" }[event.key];
       if (key && answerNow) {
@@ -655,13 +637,13 @@
         answerNow = undoNow = null;
         return;
       }
-      if (dirty || saving || submitting) {
+      if (dirty || saving) {
         if (voting) drawVoting();
       } else load();
     }
     document.addEventListener("yanqi:viewchange", enter);
     window.addEventListener("beforeunload", event => {
-      if (dirty || saving || submitting) {
+      if (dirty || saving) {
         event.preventDefault();
         event.returnValue = true;
       }

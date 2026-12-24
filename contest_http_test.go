@@ -125,6 +125,9 @@ func (c *contestTestClient) admin(action string, options map[string]any) contest
 		if options == nil {
 			options = map[string]any{}
 		}
+		if action == "open_voting" || action == "publish" {
+			options["reviewed"] = true
+		}
 		options["action"], options["revision"] = action, c.revision
 		c.call("admin", "POST", contestAdminURL, options, 200, &reply)
 		if reply.Revision <= c.revision {
@@ -364,9 +367,9 @@ func TestContestHTTPBallotLifecycle(t *testing.T) {
 			choices[0][0] = replacement
 			c.call("first", "PUT", "/api/audition/draft", body, 200, &saved)
 			c.call("first", "GET", "/api/audition", nil, 200, &shape)
-			if shape.Submitted == nil || shape.Draft == nil || !slices.Contains(shape.Submitted.Groups[0], original) ||
+			if shape.Submitted == nil || shape.Draft == nil || !slices.Contains(shape.Submitted.Groups[0], replacement) ||
 				!slices.Contains(shape.Draft.Groups[0], replacement) || slices.Contains(shape.Draft.Groups[0], original) {
-				t.Fatal("draft overwrote submitted audition ballot")
+				t.Fatal("complete autosave did not update the vote")
 			}
 			body["revision"] = saved.Revision
 			c.call("first", "POST", "/api/audition/submit", body, 200, &saved)
@@ -448,6 +451,7 @@ func TestContestAdminVoterReport(t *testing.T) {
 			}
 		}
 	}
+	modified[0] = modified[0][:8]
 	c.call("first", "PUT", "/api/audition/draft", map[string]any{
 		"revision": saved.Revision, "groups": modified,
 	}, 200, &saved)
@@ -564,6 +568,9 @@ func (c *contestTestClient) checkFinalVote(groups [][]int64) {
 	c.call("user0", "GET", "/api/voting", nil, 200, &second)
 	if second.Draft != nil || second.Submitted != nil || len(second.Results) != 0 {
 		t.Fatal("another voter's draft, submission or unpublished standings were exposed")
+	}
+	for _, group := range groups {
+		slices.Reverse(group)
 	}
 	body["revision"] = second.Revision
 	c.call("user0", "POST", submit, body, 200, &saved)

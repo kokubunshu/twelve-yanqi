@@ -52,11 +52,11 @@ func (a *app) currentStages(ctx context.Context) ([]eventStage, string, error) {
 	case "audition":
 		stages[1].Open = true
 		stages[1].State = "已开放"
-		stages[1].Description = "分组选择支持的作品，完成全部分组后提交。"
+		stages[1].Description = "分组选择支持的作品，完成全部分组后自动计票。"
 	case "qualified", "voting", "closed", "published":
 		stages[1].State = "已截止"
-		stages[1].Description = "海选已结束，48 部作品晋级。"
-		stages[2].Description = "晋级作品已分为四组，请等待排名投票开放。"
+		stages[1].Description = "海选已结束。"
+		stages[2].Description = "晋级名单整理中，核对后开放排名投票。"
 		switch phase {
 		case "voting":
 			stages[2].Open = true
@@ -64,7 +64,7 @@ func (a *app) currentStages(ctx context.Context) ([]eventStage, string, error) {
 			stages[2].Description = "两两比较，完成四组作品的 S、A、B、C 分档。"
 		case "closed":
 			stages[2].State = "已截止"
-			stages[2].Description = "排名投票已结束，结果将在核对后公布。"
+			stages[2].Description = "榜单整理中，核对后公布。"
 		case "published":
 			stages[2].State = "已公布"
 			stages[2].Description = "查看十二盐器入选作品、完整排名及各档票数。"
@@ -80,11 +80,11 @@ func stageLead(phase string) (string, string, string) {
 	case "audition":
 		return "海选已开放，分组选择你支持的作品。", "/audition", "进入海选"
 	case "qualified":
-		return "海选已截止，48 部作品晋级。", "/audition", "查看海选状态"
+		return "海选已截止，晋级名单整理中。", "/audition", "查看海选状态"
 	case "voting":
 		return "排名投票已开放，完成四组作品的两两比较。", "/voting", "进入投票"
 	case "closed":
-		return "排名投票已截止，等待公布结果。", "/voting", "查看投票状态"
+		return "排名投票已截止，榜单整理中。", "/voting", "查看投票状态"
 	case "published":
 		return "十二盐器最终排名已公布。", "/voting", "查看总榜"
 	default:

@@ -794,7 +794,7 @@ func (a *app) awardsAuditionHandler(w http.ResponseWriter, r *http.Request) {
 			if err = c.validateAuditionBallot(m.ID, input.awardAuditionBallot, submit); err == nil {
 				var raw []byte
 				if raw, err = json.Marshal(input.awardAuditionBallot); err == nil {
-					err = saveAwardsBallot(ctx, tx, "audition", m.ID, string(raw), input.Revision, submit)
+					err = saveAwardsBallot(ctx, tx, "audition", m.ID, string(raw), input.Revision, c.validateAuditionBallot(m.ID, input.awardAuditionBallot, true) == nil)
 				}
 			}
 			result = map[string]int{"revision": input.Revision + 1}
@@ -841,7 +841,7 @@ func (a *app) awardsVotingHandler(w http.ResponseWriter, r *http.Request) {
 			if err = c.validateVotingBallot(m.ID, input.awardVotingBallot, submit); err == nil {
 				var raw []byte
 				if raw, err = json.Marshal(input.awardVotingBallot); err == nil {
-					err = saveAwardsBallot(ctx, tx, "voting", m.ID, string(raw), input.Revision, submit)
+					err = saveAwardsBallot(ctx, tx, "voting", m.ID, string(raw), input.Revision, c.hasCompletedAward(input.awardVotingBallot))
 				}
 			}
 			result = map[string]int{"revision": input.Revision + 1}
@@ -921,6 +921,17 @@ func (c *awardsContestState) validateVotingBallot(memberID int64, b awardVotingB
 	return nil
 }
 
+// The tally reads only complete, non-skipped categories.
+func (c *awardsContestState) hasCompletedAward(b awardVotingBallot) bool {
+	for _, cat := range awardCategories {
+		item := b.Categories[cat.Key]
+		if !item.Skipped && len(item.Order) > 0 && len(item.Order) == len(c.Finalists[cat.Key]) {
+			return true
+		}
+	}
+	return false
+}
+
 func saveAwardsBallot(ctx context.Context, tx *sql.Tx, stage string, memberID int64, raw string, revision int, submit bool) error {
 	var effective, stamp any
 	if submit {
@@ -940,8 +951,8 @@ func saveAwardsBallot(ctx context.Context, tx *sql.Tx, stage string, memberID in
 		ON CONFLICT (stage, member_id) DO UPDATE SET
 			revision = excluded.revision,
 			draft = excluded.draft,
-			submitted = COALESCE(excluded.submitted, awards_ballots.submitted),
-			submitted_at = COALESCE(excluded.submitted_at, awards_ballots.submitted_at)`,
+			submitted = excluded.submitted,
+			submitted_at = excluded.submitted_at`,
 		memberID, stage, current+1, raw, effective, stamp)
 	return err
 }

@@ -104,7 +104,6 @@
   let auditionLoading = false;
   let auditionSaving = false;
   let auditionDirty = false;
-  let auditionSubmitting = false;
   let auditionError = "";
 
   let votingData = null;
@@ -112,7 +111,6 @@
   let votingLoading = false;
   let votingSaving = false;
   let votingDirty = false;
-  let votingSubmitting = false;
   let votingError = "";
   let answerDuel = null;
   let undoDuel = null;
@@ -275,34 +273,6 @@
       ids.push(...left);
     }
     return { ids };
-  }
-
-  function confirmDialog(message, action) {
-    return new Promise((resolve) => {
-      const close = (val) => () => dialog.close(val);
-      const dialog = el("dialog", "bl-confirm");
-      dialog.append(
-        el("h2", "", action),
-        el("p", "", message),
-        (() => {
-          const row = el("div", "bl-tools");
-          const c = el("button", "button outline", "取消");
-          c.type = "button";
-          c.addEventListener("click", close("cancel"));
-          const ok = el("button", "button", "确认" + action);
-          ok.type = "button";
-          ok.addEventListener("click", close("ok"));
-          row.append(c, ok);
-          return row;
-        })()
-      );
-      dialog.addEventListener("close", () => {
-        resolve(dialog.returnValue === "ok");
-        dialog.remove();
-      }, { once: true });
-      awardsSection.append(dialog);
-      dialog.showModal();
-    });
   }
 
   function updateSummaryBadges() {
@@ -990,7 +960,7 @@
   }
 
   async function saveAuditionDraft() {
-    if (auditionSaving || auditionSubmitting || !auditionData) return;
+    if (auditionSaving || !auditionData) return;
     auditionSaving = true;
     try {
       while (auditionDirty) {
@@ -1011,37 +981,6 @@
       auditionDirty = true;
     } finally {
       auditionSaving = false;
-      renderAuditionPanel();
-    }
-  }
-
-  async function submitAuditionBallot() {
-    if (auditionSubmitting || auditionSaving || auditionDirty || !auditionData) return;
-    const total = Object.values(auditionDraft.categories).reduce((s, arr) => s + arr.length, 0);
-    if (!total) {
-      notify("请至少在一个单项中选择支持对象后再提交。", true);
-      return;
-    }
-    if (!await confirmDialog(`确认提交单项奖海选选票（共选择 ${total} 项）？截止前仍可修改并重新提交。`, "提交")) return;
-    auditionSubmitting = true;
-    renderAuditionPanel();
-    try {
-      const response = await fetch("/api/awards/audition/submit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...auditionDraft, revision: auditionData.revision }),
-      });
-      const saved = await response.json().catch(() => null);
-      if (!response.ok || !saved) throw new Error(saved?.message || "提交失败，请重试。");
-      auditionData.revision = saved.revision;
-      auditionData.submitted = structuredClone(auditionDraft);
-      auditionError = "";
-      notify("已提交单项奖海选选票。");
-    } catch (err) {
-      auditionError = err.message;
-      notify(err.message, true);
-    } finally {
-      auditionSubmitting = false;
       renderAuditionPanel();
     }
   }
@@ -1142,17 +1081,15 @@
     const totalSelected = Object.values(auditionDraft.categories).reduce((s, arr) => s + arr.length, 0);
     const dockBar = el("div", "bl-dock");
     const statusText = auditionError ? "保存失败：" + auditionError
-      : auditionSubmitting ? "正在提交选票…"
-      : auditionSaving || auditionDirty ? "正在保存草稿…"
-      : auditionData.submitted ? "✓ 已提交 · 截止前可修改重投" : "✓ 草稿已同步 · 提交后计票";
-    const st = el("p", "bl-status" + (auditionError ? " bl-error" : ""), statusText);
-    const submitBtn = el("button", "button", auditionData.submitted ? "重新提交海选选票" : "提交单项奖海选选票");
-    submitBtn.type = "button";
-    submitBtn.disabled = totalSelected === 0 || auditionDirty || auditionSaving || auditionSubmitting;
-    submitBtn.addEventListener("click", submitAuditionBallot);
-    dockBar.append(st, submitBtn);
-
-    auditionPanel.replaceChildren(head, cands.length ? grid : el("p", "bl-note", "本单项没有入围候选，可切换其他单项投票。"), dockBar);
+      : auditionSaving || auditionDirty ? "正在自动保存…" : totalSelected ? "✓ 已保存并自动计票 · 取消选择会同步撤回" : "选择后自动计票，取消选择会同步撤回";
+    dockBar.append(el("p", "bl-status" + (auditionError ? " bl-error" : ""), statusText));
+    if (auditionError) {
+      const retry = el("button", "button outline", "重试保存");
+      retry.type = "button";
+      retry.addEventListener("click", saveAuditionDraft);
+      dockBar.append(retry);
+    }
+        auditionPanel.replaceChildren(head, cands.length ? grid : el("p", "bl-note", "本单项没有入围候选，可切换其他单项投票。"), dockBar);
   }
 
   /* ---------- 排名投票与结果公布（/api/awards/voting） ---------- */
@@ -1195,7 +1132,7 @@
   }
 
   async function saveVotingDraft() {
-    if (votingSaving || votingSubmitting || !votingData) return;
+    if (votingSaving || !votingData) return;
     votingSaving = true;
     try {
       while (votingDirty) {
@@ -1216,41 +1153,6 @@
       votingDirty = true;
     } finally {
       votingSaving = false;
-      renderVotingPanel();
-    }
-  }
-
-  async function submitVotingBallot() {
-    if (votingSubmitting || votingSaving || votingDirty || !votingData) return;
-    const completed = state.categories.filter((cat) => {
-      const cands = votingData.candidates?.[cat.key] || [];
-      const cb = votingDraft.categories[cat.key];
-      return cands.length > 0 && !cb.skipped && cb.order.length === cands.length;
-    }).length;
-    if (!completed) {
-      notify("请至少完成一个单项的对比排序后再提交。", true);
-      return;
-    }
-    if (!await confirmDialog(`确认提交单项奖排名选票（已完成 ${completed} 个单项排序）？`, "提交")) return;
-    votingSubmitting = true;
-    renderVotingPanel();
-    try {
-      const response = await fetch("/api/awards/voting/submit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...votingDraft, revision: votingData.revision }),
-      });
-      const saved = await response.json().catch(() => null);
-      if (!response.ok || !saved) throw new Error(saved?.message || "提交失败，请重试。");
-      votingData.revision = saved.revision;
-      votingData.submitted = structuredClone(votingDraft);
-      votingError = "";
-      notify("已提交单项奖排名选票。");
-    } catch (err) {
-      votingError = err.message;
-      notify(err.message, true);
-    } finally {
-      votingSubmitting = false;
       renderVotingPanel();
     }
   }
@@ -1393,7 +1295,7 @@
       const box = el("div", "bl-box");
       box.append(
         el("h3", "", "已跳过「" + cat.label + "」"),
-        el("p", "bl-note", "跳过该单项不会影响其他单项的投票与提交。")
+        el("p", "bl-note", "跳过该单项不会影响其他单项的计票。")
       );
       stageArea.append(box);
     } else if (cands.length === 1) {
@@ -1520,7 +1422,7 @@
             renderVotingPanel();
             saveVotingDraft();
           });
-          doneBar.append(el("p", "bl-note", "拖动或依次点选两项交换位置，提交后计票。"), resetBtn);
+          doneBar.append(el("p", "bl-note", "拖动或依次点选两项交换位置，自动保存并计票。"), resetBtn);
           stageArea.append(doneBar);
         }
       }
@@ -1557,7 +1459,6 @@
         if (cb.order.length === ids.length) {
           const chips = [...tiersWrap.querySelectorAll("button.awards-tier-chip")];
           bindTierSwaps(chips, chips, (from, to) => {
-            if (votingSubmitting) return;
             [cb.order[from], cb.order[to]] = [cb.order[to], cb.order[from]];
             if (!cb.answers.endsWith("!")) cb.answers += "!";
             votingDirty = true;
@@ -1576,18 +1477,15 @@
     }).length;
     const dockBar = el("div", "bl-dock");
     const statusText = votingError ? "保存失败：" + votingError
-      : votingSubmitting ? "正在提交选票…"
-      : votingSaving || votingDirty ? "正在保存进度…"
-      : votingData.submitted ? "✓ 已提交 · 截止前可修改重投"
-      : `✓ 草稿已同步 · 已完成 ${completedCount} 个单项`;
-    const st = el("p", "bl-status" + (votingError ? " bl-error" : ""), statusText);
-    const submitBtn = el("button", "button", votingData.submitted ? "重新提交排名选票" : "提交单项奖排名选票");
-    submitBtn.type = "button";
-    submitBtn.disabled = completedCount === 0 || votingDirty || votingSaving || votingSubmitting;
-    submitBtn.addEventListener("click", submitVotingBallot);
-    dockBar.append(st, submitBtn);
-
-    votingPanel.replaceChildren(head, stageArea, dockBar);
+      : votingSaving || votingDirty ? "正在自动保存…" : votingData.submitted || votingData.revision ? `✓ 已保存 · ${completedCount} 个单项计票，未完成或跳过的不计票` : "分档完成后自动计票，跳过或重新比较会撤回该单项";
+    dockBar.append(el("p", "bl-status" + (votingError ? " bl-error" : ""), statusText));
+    if (votingError) {
+      const retry = el("button", "button outline", "重试保存");
+      retry.type = "button";
+      retry.addEventListener("click", saveVotingDraft);
+      dockBar.append(retry);
+    }
+        votingPanel.replaceChildren(head, stageArea, dockBar);
   }
 
   document.addEventListener("keydown", (event) => {

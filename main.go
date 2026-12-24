@@ -30,6 +30,9 @@ func run() error {
 		return err
 	}
 	defer db.Close()
+	if err = countSavedBallots(context.Background(), db); err != nil {
+		return err
+	}
 
 	server := &http.Server{
 		Addr: cfg.address, Handler: newApp(cfg, db),

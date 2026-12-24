@@ -6,13 +6,14 @@
 
   const endpoint = "/api/admin/contest";
   const voterEndpoint = "/api/admin/contest/ballots";
+  const inReview = phase => ["qualified", "closed"].includes(phase);
   const steps = {
     nomination: ["提名中", "截止提名", "freeze", "按当前原始名单冻结提名。满 3 部的名单有效，截止后成员将不能修改提名。"],
     review: ["候选整理中", "开放海选", "open_audition", "开放后锁定分组规则，仍可在作品调整中合并或删除。"],
-    audition: ["海选中", "截止海选", "close_audition", "停止接收海选选票，按各组最终票数确定 48 部晋级作品，并生成排名分组。"],
-    qualified: ["海选已截止", "开放排名投票", "open_voting", "将公布 A–D 四组作品，成员可以开始比较。"],
-    voting: ["排名投票中", "截止排名投票", "close_voting", "停止接收排名选票，冻结最终得分。核对完排名后可单独发布。"],
-    closed: ["结果待发布", "发布结果", "publish", "将向活动参与者公布最终排名和各档票数。发布后无法撤回。"],
+    audition: ["海选中", "截止海选", "close_audition", "停止接收海选选票，按各组最终票数确定 48 部晋级作品，并进入晋级名单整理期，暂不开放排名投票。"],
+    qualified: ["晋级名单整理期", "结束整理并开放排名", "open_voting", "将公布 A–D 四组作品，成员可以开始比较。"],
+    voting: ["排名投票中", "截止排名投票", "close_voting", "停止接收排名选票，进入最终榜单整理期。核对完成前不会公布。"],
+    closed: ["最终榜单整理期", "结束整理并发布", "publish", "将向活动参与者公布最终排名和各档票数。发布后无法撤回。"],
     published: ["结果已发布"],
   };
   const letter = i => "ABCD"[i];
@@ -165,9 +166,9 @@
       nomination: "archive",
       review: "review",
       audition: "voters",
-      qualified: "voting",
+      qualified: "adjust",
       voting: "voters",
-      closed: "results",
+      closed: "adjust",
       published: "results",
     })[phase] || "archive";
   }
@@ -175,7 +176,7 @@
   function tabLabel(id, phase) {
     if (id === "review") return "候选整理";
     if (id === "voters") return "参与记录";
-    if (id === "adjust") return "作品调整";
+    if (id === "adjust") return inReview(phase) ? "名单核对" : "作品调整";
     if (id === "audition") return phase === "review" ? "海选规则" : phase === "audition" ? "票数统计" : "海选名单";
     if (id === "voting") return "排名分组";
     if (id === "results") return ({ voting: "实时排名", closed: "总榜预览", published: "最终排名" }[phase] || "结果管理");
@@ -186,8 +187,8 @@
   function phaseSummary(phase) {
     if (phase === "nomination") return "原始名单选满 3 部才计入海选。可先核对提名档案。";
     if (phase === "review") return `有效名单 ${data.eligible} 份 · 未满 3 部 ${data.excluded} 份 · 候选 ${candidates.length} 部`;
-    return phase === "audition" ? `海选已提交 ${data.audition_ballots || 0} 人` :
-      `海选已提交 ${data.audition_ballots || 0} 人 · 排名已提交 ${data.voting_ballots || 0} 人`;
+    return phase === "audition" ? `海选已计票 ${data.audition_ballots || 0} 人` :
+      `海选已计票 ${data.audition_ballots || 0} 人 · 排名已计票 ${data.voting_ballots || 0} 人`;
   }
 
   function render() {
@@ -206,8 +207,8 @@
         warning = "请先检查分组和每组选票上限，确保每组作品充足。";
       }
     }
-    if (phase === "audition" && !data.audition_ballots) warning = "尚无海选提交记录，暂时无法截止。";
-    if (phase === "voting" && !data.voting_ballots) warning = "尚无排名提交记录，暂时无法截止。";
+    if (phase === "audition" && !data.audition_ballots) warning = "尚无海选计票记录，暂时无法截止。";
+    if (phase === "voting" && !data.voting_ballots) warning = "尚无排名计票记录，暂时无法截止。";
 
     const actions = el("div", "ca-side-actions");
     if (review) {
@@ -223,7 +224,10 @@
           text = candidates.length + " 部作品，" + data.count + " 组，每组选择 " + data.min + "–" + data.max +
             " 部，取前 " + 48 / data.count + " 部。" + (pending ? "还有 " + pending + " 对疑似重复未处理，将按独立作品参选。" : "") + text;
         }
-        confirmAction(label, text, () => request({ action }));
+        if (inReview(phase)) {
+          text = `当前共 ${finalPool().length} 部作品。` + (pending ? `仍有 ${pending} 对待核对，继续将按不同作品保留。` : "") + text;
+        }
+        confirmAction(label, text, () => request({ action, reviewed: inReview(phase) }));
       }, true);
       advance.disabled = !!warning;
       actions.append(advance);
@@ -247,6 +251,7 @@
         const tab = el("button", "ca-nav-item", tabLabel(id, phase));
         tab.type = "button";
         tab.setAttribute("aria-pressed", String(section === id));
+        if (id === "adjust" && pending) tab.append(el("span", "ca-nav-count", pending + " 对"));
         if (id === "review") tab.append(el("span", "ca-nav-count", String(candidates.length)));
         if (id === "voters" && voters) tab.append(el("span", "ca-nav-count", `${stageLabel()} ${voters.submitted + voters.draft}`));
         if (id === "audition" && phase === "audition") tab.append(el("span", "ca-nav-count", String(data.audition_ballots || 0)));
@@ -324,8 +329,8 @@
   }
 
   const VOTER_STATUS = {
-    submitted: { label: "已提交", className: "is-submitted" },
-    draft: { label: "草稿", className: "is-draft" },
+    submitted: { label: "已计票", className: "is-submitted" },
+    draft: { label: "未完成", className: "is-draft" },
     none: { label: "未开始", className: "is-none" },
   };
 
@@ -353,7 +358,7 @@
     const name = el("div", "ca-voter-name", el("strong", "", member.name));
     name.setAttribute("role", "cell");
     const statusCell = el("div", "ca-voter-status", el("span", "ca-vote-pill " + status.className, status.label));
-    if (member.modified) statusCell.append(el("span", "ca-change-flag", "有未提交改动"));
+    if (member.modified) statusCell.append(el("span", "ca-change-flag", "进度有变更"));
     statusCell.setAttribute("role", "cell");
     const progress = el("div", "ca-voter-progress");
     progress.setAttribute("role", "cell");
@@ -370,8 +375,8 @@
     const time = el("div", "ca-voter-time");
     time.setAttribute("role", "cell");
     if (member.submitted_at) time.append(el("span", "", formatVoterTime(member.submitted_at)));
-    else time.append(el("span", "admin-muted", member.status === "draft" ? "尚未提交" : "—"));
-    if (member.modified) time.append(el("small", "", "按已提交版本计票"));
+    else time.append(el("span", "admin-muted", member.status === "draft" ? "暂未计票" : "—"));
+    if (member.modified) time.append(el("small", "", "按已计票版本计票"));
     else if (member.status === "draft") time.append(el("small", "", "草稿不计票"));
     const action = el("div", "ca-voter-action");
     action.setAttribute("role", "cell");
@@ -394,7 +399,7 @@
     title.tabIndex = -1;
     dialog.setAttribute("aria-labelledby", title.id);
     const meta = [stageLabel() + "投票"];
-    if (member.submitted_at) meta.push("提交于 " + formatVoterTime(member.submitted_at));
+    if (member.submitted_at) meta.push("计票于 " + formatVoterTime(member.submitted_at));
     dialog.append(el("div", "ca-voter-dialog-head",
       el("div", "", el("span", "ca-eyebrow", "成员选票"), title, note(meta.join(" · "))),
       el("span", "ca-vote-pill " + status.className, status.label)));
@@ -446,8 +451,8 @@
       drawBallot();
     }
     if (member.modified && member.submitted && member.draft) {
-      dialog.append(el("div", "ca-inline-warning", note("该成员提交后又保存了未提交的草稿；实时票数仍按「已提交」计算。")));
-      for (const [value, label] of [["submitted", "已提交"], ["draft", "当前草稿"]]) {
+      dialog.append(el("div", "ca-inline-warning", note("当前进度与计票版本不同。仍按上次完整选票计票。")));
+      for (const [value, label] of [["submitted", "已计票"], ["draft", "当前草稿"]]) {
         const btn = el("button", "", label);
         btn.type = "button";
         btn.dataset.mode = value;
@@ -459,7 +464,7 @@
       }
       dialog.append(segmented);
     } else if (member.status === "draft") {
-      dialog.append(el("div", "ca-inline-warning", note("这张选票仍是草稿，尚未提交，不计入实时票数。")));
+      dialog.append(el("div", "ca-inline-warning", note("选票尚未完成，已保存进度，暂不计票。")));
     }
     dialog.append(ballotsHost);
     const close = button("关闭", () => dialog.close());
@@ -508,18 +513,18 @@
     if (votersError) panel.append(el("p", "ca-inline-error", votersError));
 
     const statsRow = el("div", "ca-vote-stats");
-    for (const [key, label] of [["total", "参与人数"], ["submitted", "已提交"], ["draft", "仅草稿"], ["modified", "提交后有改动"]]) {
+    for (const [key, label] of [["total", "参与人数"], ["submitted", "已计票"], ["draft", "未完成"], ["modified", "进度有变更"]]) {
       statsRow.append(el("div", "ca-vote-stat is-" + key, el("strong", "", String(stats[key])), el("small", "", label)));
     }
     panel.append(el("div", "ca-vote-overview", statsRow,
-      note(stageLabel() + "自由参加，保存草稿或提交均算参与，每人只计一次。排名和票数按最近一次提交计算。")));
+      note(stageLabel() + "自由参加，保存进度即算参与，每人只计一次。完成全部分组自动计票，未完成的修改保留上次完整票。")));
 
     const filterDefs = [
       ["all", "全部", stats.total],
-      ["submitted", "已提交", stats.submitted],
-      ["draft", "草稿", stats.draft],
+      ["submitted", "已计票", stats.submitted],
+      ["draft", "未完成", stats.draft],
 
-      ["modified", "有未提交改动", stats.modified],
+      ["modified", "进度有变更", stats.modified],
     ];
     const filterTabs = el("div", "ca-filter-tabs");
     filterTabs.setAttribute("role", "group");
@@ -544,7 +549,7 @@
     search.value = voterQuery;
     const sort = document.createElement("select");
     sort.setAttribute("aria-label", "成员排序方式");
-    for (const [value, text] of [["status", "状态优先"], ["name", "按姓名"], ["submitted", "最近提交"]]) sort.append(new Option(text, value));
+    for (const [value, text] of [["status", "状态优先"], ["name", "按姓名"], ["submitted", "最近计票"]]) sort.append(new Option(text, value));
     sort.value = voterSort;
     const resultCount = el("span", "ca-note ca-voter-result");
     const table = el("div", "ca-voter-table");
@@ -594,7 +599,7 @@
         table.append(empty);
       } else {
         const headerRow = el("div", "ca-voter-head-row",
-          el("span", "", "成员"), el("span", "", "状态"), el("span", "", "选择进度"), el("span", "", "提交时间"), el("span", "", "操作"));
+          el("span", "", "成员"), el("span", "", "状态"), el("span", "", "选择进度"), el("span", "", "计票时间"), el("span", "", "操作"));
         headerRow.setAttribute("role", "row");
         for (const cell of headerRow.children) cell.setAttribute("role", "columnheader");
         table.append(headerRow, ...visible.map(voterRow));
@@ -736,11 +741,12 @@
 
   function adjustmentWarning(merging) {
     if (data.phase === "review") return "保留原始提名，按剩余候选重新抽签分组。已有手动互换会重置。";
-    const prefix = merging ? "保留先选作品的编号和组别。" : "";
+    const prefix = merging ? "保留所选主作品的编号和组别。" : "";
     if (data.phase === "audition") return prefix + (merging ? "两部作品的选择合并去重。" : "移除所选作品的得票。") +
-      "保留其他选择和已提交记录，不重新分组。作品数低于下限的选票仍计票，重新提交时需补足。操作不可撤销。";
-    return prefix + (merging ? "同组合并保留较高位置，跨组保留先选作品的位置。" : "") +
-      "受影响组按原顺序补位，可能改变档位和得分。该组未完成的比较需重做，已提交记录和海选历史保留。操作不可撤销。";
+      "保留其他选择和已计票记录，不重新分组。作品数低于下限的选票仍计票，下次更新时需补足。操作不可撤销。";
+    if (data.phase === "qualified") return prefix + "只调整排名名单，不回改海选结果，不自动递补。操作不可撤销。";
+    return prefix + (merging ? "同组合并保留较高位置，跨组保留主作品的位置。" : "") +
+      "受影响组按原顺序补位，可能改变档位和得分。该组未完成的比较需重做，已计票记录和海选历史保留。操作不可撤销。";
   }
 
   function merge(left, right) {
@@ -766,7 +772,7 @@
       coverChoices.append(el("label", "ca-work ca-choice", radio, cover(work),
         el("span", "ca-meta", el("strong", "", work.title), note(sourceLabel(work)))));
     }
-    confirmAction("确认合并", adjustmentWarning(true),
+    confirmAction("确认合并", "保留《" + left.title + "》#" + left.id + "，并入《" + right.title + "》#" + right.id + "。" + adjustmentWarning(true),
       values => request({ action: "merge", adjust: data.phase !== "review", left: left.id, right: right.id, title: String(values.get("title")).trim(),
         cover_id: Number(values.get("cover_id")) }, "已合并作品并更新分组。"),
       el("div", "ca-stack", el("label", "ca-field", "展示名称", title), pickTitle, heading("选择封面"), coverChoices));
@@ -811,15 +817,23 @@
     const pool = finals ? finalPool() : candidates;
     const groupOf = new Map();
     (finals ? data.final_groups : data.groups).forEach((group, i) => group.forEach(id => groupOf.set(id, i)));
-    if (live) panel.append(heading(finals ? "排名作品调整" : "海选作品调整"),
-      note(finals ? "海选档案保留。每组至少留 10 部，确保四档都有作品。" : "保留现有分组，每组至少留 " + Math.max(48 / data.count, data.max) + " 部。"));
+    if (inReview(data.phase)) {
+      const pre = data.phase === "qualified";
+      panel.append(el("div", "ca-stack ca-check",
+        el("span", "ca-eyebrow", pre ? "海选截止 → 名单核对 → 开放排名" : "排名截止 → 榜单核对 → 发布结果"),
+        heading(pre ? "核对晋级名单" : "核对最终榜单"),
+        line(badge(pool.length + " 部作品"), badge((data.suggestions?.length || 0) + " 对待核对")),
+        note("投票已暂停。核对本篇、FD 和角色专版，可分别保留、合并或勾选删除。每组至少保留 10 部。管理员结束整理前不会进入下一阶段。"),
+        button(pre ? "查看排名分组" : "预览调整后榜单", () => { section = pre ? "voting" : "results"; render(); })));
+    } else if (live) panel.append(heading(finals ? "排名作品调整" : "海选作品调整"),
+      note(finals ? "当前仍在投票。建议等截止后在榜单整理期合并，避免打断成员比较。每组至少留 10 部。" : "保留现有分组，每组至少留 " + Math.max(48 / data.count, data.max) + " 部。"));
     const matches = data.suggestions || [];
     const preview = el("div", "ca-stack ca-check");
     function showPair() {
       matchIndex = Math.min(matchIndex, matches.length - 1);
       const entry = matches[matchIndex];
-      const left = byID.get(entry.left);
-      const right = byID.get(entry.right);
+      const left = finals ? finalByID(entry.left) : byID.get(entry.left);
+      const right = finals ? finalByID(entry.right) : byID.get(entry.right);
       const previous = button("上一对", () => { matchIndex--; showPair(); });
       const next = button("下一对", () => { matchIndex++; showPair(); });
       previous.disabled = matchIndex <= 0;
@@ -828,8 +842,9 @@
         "已保留为两部作品。如需更改，可在下方手动合并。"));
       preview.replaceChildren(
         el("div", "ca-between", line(heading("疑似重复"), badge((matchIndex + 1) + " / " + matches.length)), line(previous, next)),
-        note(entry.reason), el("div", "ca-pair", workCard(left), workCard(right)),
-        el("div", "ca-actions", ignore, button("核对合并", () => merge(left, right), true)));
+        note(entry.reason), el("div", "ca-pair", ...[left, right].map(work =>
+          el("div", "ca-stack", badge(letter(groupOf.get(work.id)) + " 组 · #" + work.id), workCard(work)))),
+        el("div", "ca-actions", ignore, finals ? button("保留右侧编号合并", () => merge(right, left)) : null, button(finals ? "保留左侧编号合并" : "核对合并", () => merge(left, right), true)));
     }
     if (matches.length) {
       showPair();
@@ -1034,7 +1049,7 @@
     }));
     panel.append(el("div", "ca-panel-head",
       el("div", "ca-panel-copy", el("span", "ca-eyebrow", "排名阶段"), heading("排名分组"),
-        note("完成四组后提交。每档最多 3 部，比较结束后可拖动封面交换档位。"))),
+        note("完成四组后自动计票。每档最多 3 部，比较结束后可拖动封面交换档位。"))),
       groupGrid(data.final_groups || [], id => el("div", "ca-row", cover(finalByID(id)),
         el("span", "", finalByID(id).title, el("small", "admin-sub", origins.get(id))))));
   }
@@ -1399,7 +1414,7 @@
     panel.append(el("div", "ca-between", heading(title), download("voting")),
       note("S、A、B、C 每票分别计 4、3、2、1 分。同分依次比较 S、A、B 票数，仍相同则并列。"));
     if (!data.voting_ballots || !results.length) {
-      panel.append(el("p", "admin-empty", "暂无排名提交记录。"));
+      panel.append(el("p", "admin-empty", "暂无排名计票记录。"));
       return;
     }
     panel.append(line(badge("前 12 名共 " + topCount + " 部"),

@@ -409,3 +409,47 @@ func checkComparison(ids []int64, answers string, order []int64) bool {
 	}
 	return true
 }
+
+// Broader than exact duplicate matching. Include same-catalogue editions,
+// but leave decisions about sequels and fan discs to the organizer.
+func appendVariantPairs(pairs []pairing, pool []contestant, details map[int64]string) []pairing {
+	names := make([]matchSet, len(pool))
+	for i, w := range pool {
+		names[i] = matchSet{}
+		names[i].add(w.Title)
+		names[i].add(w.OriginalTitle)
+		for _, src := range w.Sources {
+			for key := range hintsFor(src, details[src.ID]).names {
+				names[i][key] = true
+			}
+		}
+		for j, other := range pool[:i] {
+			left, right := min(w.ID, other.ID), max(w.ID, other.ID)
+			if slices.ContainsFunc(pairs, func(p pairing) bool { return p.Left == left && p.Right == right }) {
+				continue
+			}
+			if relatedTitles(names[i], names[j]) {
+				pairs = append(pairs, pairing{Left: left, Right: right, Reason: "标题或别名相近，可能是本篇、FD、角色线或其他版本。请核对后决定是否合并。"})
+			}
+		}
+	}
+	return pairs
+}
+func relatedTitles(a, b matchSet) bool {
+	for x := range a {
+		for y := range b {
+			short, long := x, y
+			if len(short) > len(long) {
+				short, long = long, short
+			}
+			if len([]rune(short)) < 3 || !strings.HasPrefix(long, short) {
+				continue
+			}
+			tail := strings.TrimPrefix(long, short)
+			if tail == "" || !unicode.IsDigit([]rune(tail)[0]) {
+				return true
+			}
+		}
+	}
+	return false
+}
